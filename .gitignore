@@ -1,0 +1,14 @@
+/.venv/
+/.local/
+/dist/
+/build/
+*.egg-info/
+*.sqlite*
+.env*
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+*.log
+*.bundle

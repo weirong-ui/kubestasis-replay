@@ -1,0 +1,32 @@
+{
+  "design": "v0.1",
+  "repo": "4864321faa001568fb607b4a07a940d76cabb0b0",
+  "files": {
+    "cases/D01.json": "8e6a9d0c08749118270376059f296e01fc3aba73d542a324e691353c867ea691",
+    "cases/D02.json": "69e38dbf684a8a9e1bec2ba35184171af1491dd6d806d1c6629b652c600950e4",
+    "cases/D03.json": "345f8be5f4623dcca6cfd48e462ca831dcb87fba94088bb7c2974ba3918c517e",
+    "cases/D04.json": "affadf26a17b10ed57da678e3b77f08a9a036082766f4752378563665a944f9e",
+    "cases/D05.json": "2c326c1990e4753eb7e598bd36d1b5352f612e0a524967b273a0d5210b7e34da",
+    "cases/D06.json": "3a77277b7a125a736e302032eb7dc02f1d866bdb57cf1e384d8e1550cd804676",
+    "cases/D07.json": "0f5d34d5a031814fc5a1be86545bb46e68f621959166f01ebc68e8732ca7b230",
+    "cases/D08.json": "21434a3d701d1e44145d7e62ab2aab301200f2dd129c49c495558a91898c2f26",
+    "cases/E01.json": "1ab20e1feebd19f74c939bb3cfe134a622fe1d07186b43e164c721628c51c95c",
+    "cases/E02.json": "692204c32d387d2e5f185f7c3fa839fb97a9acff2c29d7b56e5a0a83fee82d5f",
+    "cases/E03.json": "5cc6c3bafe2b8be17efea9baadaf5db40017b9803fa7c2384c8fe0896b3dbd94",
+    "cases/E04.json": "12e592e69e3717a0d9e6c6e3a41f47ebe014bcc8503e8d791e042e26bc8eb1c3",
+    "cases/E05.json": "cdec4530301a6c804fb52fd992c90784e7b8aa2e5113bcbac0e2cab407012997",
+    "cases/P01.json": "2b663bd6be2e715dd01189f81912f21499853394f83c8c2ddacb642b747cad50",
+    "cases/P02.json": "3c045a968b1807b2f0040f8cdb85c50e9d19eb96915fdc2dc36aac62fc3d823d",
+    "cases/P03.json": "3477539e68ff146b1f69c14888d2adfa8316f70344a0824bf1bdc827e08c387a",
+    "cases/P04.json": "8ef396bf99870197e8cca7192d1d7349b12f9daad314e2e92d10ad39be24c309",
+    "cases/P05.json": "fb628b22b61acc587418532424f01398b7f06df975d468da9bfea85b2cfa8fe6",
+    "grading/answers.json": "2939a4139917f0834ad0cf14ee3b3b7fdb90788d77c79fff86bb65e6cf0ac401",
+    "grading/cases.csv": "ccbd620e71780ca8aa4a6de4fd0b50bb2d6596dbd3b92be98759b1be61aaa6d1",
+    "grading/results.csv": "a932a012b6a0f466f2eb948ed7e2ec6b83fdc0e620b0be1e54c7ba6121668401",
+    "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "README.md": "ef2cffd5070b3dabea153cc600556da1d48e04c9423a38224c012fcdd09b7bf9",
+    "verify/check.py": "43d80220b4c842b2d62b92d2adcf0065d8e229e2bc7366cf0f448c8e07471ff9",
+    "verify/replay_check_test.go": "b95c03aa9eb068f267f50e7c9b0fb3b92335c4df74949d7f5dc31897727f8dd8",
+    "verify/sources.json": "29f786dd6422ef46c096f3e212bfb7bd065ea42e368710944e5f4399f56fd058"
+  }
+}

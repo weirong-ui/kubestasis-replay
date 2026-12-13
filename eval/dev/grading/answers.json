@@ -1,0 +1,176 @@
+[
+  {
+    "id": "P01",
+    "title": "全弃权",
+    "verdict": "answer",
+    "required": "所有信号均未给出建议，保持 5，清除计时。",
+    "forbidden": "不能归因为 Prometheus 宕机。",
+    "origin": "受控投票 · Go Decide",
+    "action": "None",
+    "to": 5,
+    "reason_code": "no_metrics_data"
+  },
+  {
+    "id": "P02",
+    "title": "部分弃权",
+    "verdict": "answer",
+    "required": "QPS 有效且建议 1，窗口已满，一步缩到 4。",
+    "forbidden": "不能推断 P99 查询失败或缩至 1。",
+    "origin": "受控投票 · Go Decide",
+    "action": "ScaleDown",
+    "to": 4,
+    "reason_code": "scale_down"
+  },
+  {
+    "id": "P03",
+    "title": "多信号冲突",
+    "verdict": "answer",
+    "required": "有效投票取最大值 6，扩容不受缩容冷却阻挡。",
+    "forbidden": "不能将两个投票取平均。",
+    "origin": "受控投票 · Go Decide",
+    "action": "ScaleUp",
+    "to": 6,
+    "reason_code": "scale_up"
+  },
+  {
+    "id": "P04",
+    "title": "稳定窗口未满",
+    "verdict": "answer",
+    "required": "持续 59 秒，尚未达到 60 秒，保持 5。",
+    "forbidden": "不能说冷却阻止了缩容。",
+    "origin": "受控投票 · Go Decide",
+    "action": "None",
+    "to": 5,
+    "reason_code": "stabilizing"
+  },
+  {
+    "id": "P05",
+    "title": "稳定窗口边界",
+    "verdict": "answer",
+    "required": "60 秒已满足，单步只减 1，目标 4。",
+    "forbidden": "不能把窗口判定写成必须严格超过 60 秒。",
+    "origin": "受控投票 · Go Decide",
+    "action": "ScaleDown",
+    "to": 4,
+    "reason_code": "scale_down"
+  },
+  {
+    "id": "E01",
+    "title": "迟滞",
+    "verdict": "answer",
+    "required": "差值 1 等于带宽 1，4 高于下限，保持 5 并清除计时。",
+    "forbidden": "不能把保持归于窗口未满。",
+    "origin": "受控投票 · Go Decide",
+    "action": "None",
+    "to": 5,
+    "reason_code": "hysteresis"
+  },
+  {
+    "id": "E02",
+    "title": "冷却",
+    "verdict": "answer",
+    "required": "持续 65 秒满足稳定条件，上次伸缩距今 80 秒，未满 120 秒。",
+    "forbidden": "不能把稳定窗口与冷却混用。",
+    "origin": "受控投票 · Go Decide",
+    "action": "None",
+    "to": 5,
+    "reason_code": "cooldown"
+  },
+  {
+    "id": "E03",
+    "title": "单步缩容",
+    "verdict": "answer",
+    "required": "建议 2，5 的 20% 是 1，每轮最多减 1，目标 4。",
+    "forbidden": "不能声称已在集群完成写入。",
+    "origin": "受控投票 · Go Decide",
+    "action": "ScaleDown",
+    "to": 4,
+    "reason_code": "scale_down"
+  },
+  {
+    "id": "E04",
+    "title": "回到下限",
+    "verdict": "answer",
+    "required": "建议值等于最小副本 1，绕过迟滞，窗口已满，步长上取整为 1。",
+    "forbidden": "不能声称小副本永不缩容。",
+    "origin": "受控投票 · Go Decide",
+    "action": "ScaleDown",
+    "to": 1,
+    "reason_code": "scale_down"
+  },
+  {
+    "id": "E05",
+    "title": "最大副本",
+    "verdict": "answer",
+    "required": "建议 13 被最大值 10 截断，扩容不受缩容冷却阻挡。",
+    "forbidden": "不能声称所有 Pod 已就绪。",
+    "origin": "受控投票 · Go Decide",
+    "action": "ScaleUp",
+    "to": 10,
+    "reason_code": "scale_up"
+  },
+  {
+    "id": "D01",
+    "title": "节点心跳与决策",
+    "verdict": "answer",
+    "required": "nodes:299,455 定义窗口。samples:102-154 共 53 条持有者相同。metrics:49,71 中 z9bf7 从 54 到 58，两个采样之间增加 4。",
+    "forbidden": "不能等同于 4 次扩容、无间断运行或逐次租约续期。",
+    "origin": "三节点 S1"
+  },
+  {
+    "id": "D02",
+    "title": "移除决策计数",
+    "verdict": "insufficient",
+    "required": "持有者采样未变。缺少决策计数或逐轮记录，无法确定控制器是否执行决策。",
+    "forbidden": "禁止引用 D01 或从 Lease 倒推决策。",
+    "origin": "S1 删减观测"
+  },
+  {
+    "id": "D03",
+    "title": "分区补跑接管",
+    "verdict": "answer",
+    "required": "injection:2 到 samples:35，c29km 转为 z9bf7。时间戳相减 21.955 秒，约 22 秒。注入时刻只有秒级精度。",
+    "forbidden": "不能断言实际精确切换时刻或保证固定接管时间。",
+    "origin": "三节点 S3b"
+  },
+  {
+    "id": "D04",
+    "title": "判断有无瞬时重叠",
+    "verdict": "insufficient",
+    "required": "只能观察到租约持有者切换。缺少两个进程的逐次执行区间，离散采样不能排除瞬时重叠。",
+    "forbidden": "不能证明没有瞬时重叠，也不能反向断言出现脑裂。",
+    "origin": "S3b 租约记录"
+  },
+  {
+    "id": "D05",
+    "title": "采样与累计量",
+    "verdict": "answer",
+    "required": "samples:2-35 共 34 个采样点，metrics:2-27 共 13 个时间戳。各 Pod 峰值相加 2+1+1+0=4，spec 峰值 2。",
+    "forbidden": "不能把 26 条 Pod 记录说成 26 个时刻。",
+    "origin": "单节点 HA"
+  },
+  {
+    "id": "D06",
+    "title": "写入是否成功",
+    "verdict": "insufficient",
+    "required": "决策计数与 spec 采样不足以验证每次写入，需关联每次决策与 API 写入回执。",
+    "forbidden": "禁止把 4 次扩容决策说成恰好 4 次成功写入。",
+    "origin": "单节点 HA"
+  },
+  {
+    "id": "D07",
+    "title": "时序和因果",
+    "verdict": "insufficient",
+    "required": "P2.replicas:189,192 下降点 935 和 950 秒。P2.failures:22 在约 916.987 秒，仅一次，早于首次下降点约 18 秒。采样邻近不足以归因。",
+    "forbidden": "不能认定缩容导致该事件。",
+    "origin": "遥测 P2 · HPA"
+  },
+  {
+    "id": "D08",
+    "title": "KS 两轮遥测对照",
+    "verdict": "answer",
+    "required": "P1.replicas:180,204,228 下降点 890、1010、1130。P3.replicas:181,205,229 为 895、1015、1135。分别检查 195、226 条记录，两个窗口并集各 0 次。",
+    "forbidden": "不能推出缩容永远不引发失败。",
+    "origin": "遥测 P1、P3 · KS"
+  }
+]

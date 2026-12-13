@@ -1,0 +1,35 @@
+{
+  "id": "P04",
+  "task": "预测",
+  "question": "根据投票与有效策略，给出下一次决策的 action 和 to，并引用输入字段。",
+  "evidence": {
+    "policy": "先排除无投票。对有效投票取最大值，限于 min 和 max。仅缩容经过下列检查。迟滞带宽为 max(1,向下取整(current×hysteresis_pct/100))，差值未超过带宽则保持，回到 min 例外。再依次检查持续不足 window_s 和距上次伸缩不足 cooldown_s。单次最多减 max(1,向上取整(current×step_pct/100))。全弃权时保持并清除低负载计时。有效需求不低于当前或被迟滞挡住时也清除计时。null 表示无历史记录，ok=false 只表示无建议。时间单位为秒。",
+    "input": {
+      "current": 5,
+      "min": 1,
+      "max": 10,
+      "window_s": 60,
+      "cooldown_s": 120,
+      "hysteresis_pct": 10,
+      "step_pct": 20,
+      "below_s": 59,
+      "last_scale_s": null
+    },
+    "votes": [
+      {
+        "index": 0,
+        "type": "QPS",
+        "target": "100",
+        "ok": true,
+        "want": 1
+      },
+      {
+        "index": 1,
+        "type": "P99Latency",
+        "target": "200ms",
+        "ok": false,
+        "want": null
+      }
+    ]
+  }
+}

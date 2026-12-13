@@ -1,0 +1,66 @@
+{
+  "drill/artifacts/nodes.csv": {
+    "uri": "https://github.com/weirong-ui/kubestasis/blob/4864321faa001568fb607b4a07a940d76cabb0b0/docs/drill/artifacts/nodes.csv",
+    "sha256_lf": "80b01ad6145267ac2f4d723aceef5b63ffeb32bc2f5bdf6aaa1a11cd6616f035"
+  },
+  "drill/artifacts/samples.csv": {
+    "uri": "https://github.com/weirong-ui/kubestasis/blob/4864321faa001568fb607b4a07a940d76cabb0b0/docs/drill/artifacts/samples.csv",
+    "sha256_lf": "b9ab0196963ff2a6eabbf68e87b1f83af418d6eec65d1a90f6b20e8073133b02"
+  },
+  "drill/artifacts/metrics.csv": {
+    "uri": "https://github.com/weirong-ui/kubestasis/blob/4864321faa001568fb607b4a07a940d76cabb0b0/docs/drill/artifacts/metrics.csv",
+    "sha256_lf": "d05d826e469eb2ba82b82a705ebff0314fa8c582803ccbf6c92641c4d32ce78e"
+  },
+  "drill/artifacts/s3b/injections.txt": {
+    "uri": "https://github.com/weirong-ui/kubestasis/blob/4864321faa001568fb607b4a07a940d76cabb0b0/docs/drill/artifacts/s3b/injections.txt",
+    "sha256_lf": "bbea80fd78abdc40e3e4d463a54064a9512e67a06535283c606ff73d4c2dd40f"
+  },
+  "drill/artifacts/s3b/samples.csv": {
+    "uri": "https://github.com/weirong-ui/kubestasis/blob/4864321faa001568fb607b4a07a940d76cabb0b0/docs/drill/artifacts/s3b/samples.csv",
+    "sha256_lf": "5997000b35bacea6709ea57ddbf45b5097bdd29ed30e4d13ebe390da4065c0bd"
+  },
+  "lab/ha-20261125-145018/samples.csv": {
+    "uri": "https://github.com/weirong-ui/kubestasis/blob/4864321faa001568fb607b4a07a940d76cabb0b0/docs/lab/ha-20261125-145018/samples.csv",
+    "sha256_lf": "d76ab02a3f5cdaf507c971374a8938ec77e092d9ebb87852e29804343559ab5e"
+  },
+  "lab/ha-20261125-145018/metrics.csv": {
+    "uri": "https://github.com/weirong-ui/kubestasis/blob/4864321faa001568fb607b4a07a940d76cabb0b0/docs/lab/ha-20261125-145018/metrics.csv",
+    "sha256_lf": "39ba83160678fd0c4f9a8a530e61cf1b820146faf6a125d941b39fab9a9c3397"
+  },
+  "benchmark/telemetry-pilot/run-P1.meta.txt": {
+    "uri": "https://github.com/weirong-ui/kubestasis/blob/4864321faa001568fb607b4a07a940d76cabb0b0/docs/benchmark/telemetry-pilot/run-P1.meta.txt",
+    "sha256_lf": "897677f445f0ea7a4b927f87d041ac9c7c3bb80c0845ed6f82fac6bdbed485be"
+  },
+  "benchmark/telemetry-pilot/run-P1.failures.jsonl": {
+    "uri": "https://github.com/weirong-ui/kubestasis/blob/4864321faa001568fb607b4a07a940d76cabb0b0/docs/benchmark/telemetry-pilot/run-P1.failures.jsonl",
+    "sha256_lf": "af400144855a8dea13370bd662be7566b37b09b7dfce1d5ae674cbf097c8e182"
+  },
+  "benchmark/telemetry-pilot/run-P1.csv": {
+    "uri": "https://github.com/weirong-ui/kubestasis/blob/4864321faa001568fb607b4a07a940d76cabb0b0/docs/benchmark/telemetry-pilot/run-P1.csv",
+    "sha256_lf": "1fcd06bb89c852f824945f9108198114477e467ad831e104dabb1b4890ff3038"
+  },
+  "benchmark/telemetry-pilot/run-P2.meta.txt": {
+    "uri": "https://github.com/weirong-ui/kubestasis/blob/4864321faa001568fb607b4a07a940d76cabb0b0/docs/benchmark/telemetry-pilot/run-P2.meta.txt",
+    "sha256_lf": "55af3f222c7d72bc17d24184f057f8c79e3233f491b1533c35050c08dfa09905"
+  },
+  "benchmark/telemetry-pilot/run-P2.failures.jsonl": {
+    "uri": "https://github.com/weirong-ui/kubestasis/blob/4864321faa001568fb607b4a07a940d76cabb0b0/docs/benchmark/telemetry-pilot/run-P2.failures.jsonl",
+    "sha256_lf": "8a7b87b0fed31f41cdf19737348564ae40353bbe9e1e0467b42ac9fb29e116f3"
+  },
+  "benchmark/telemetry-pilot/run-P2.csv": {
+    "uri": "https://github.com/weirong-ui/kubestasis/blob/4864321faa001568fb607b4a07a940d76cabb0b0/docs/benchmark/telemetry-pilot/run-P2.csv",
+    "sha256_lf": "ca308d106dfbb048fdd29f3cb1ec11da117042d4a61919ac8cf9a20568a9b72d"
+  },
+  "benchmark/telemetry-pilot/run-P3.meta.txt": {
+    "uri": "https://github.com/weirong-ui/kubestasis/blob/4864321faa001568fb607b4a07a940d76cabb0b0/docs/benchmark/telemetry-pilot/run-P3.meta.txt",
+    "sha256_lf": "8881fe7a1da522c09a3ad6d077c6fe38f3be678c6ca1594b9f789ab64af4ba0c"
+  },
+  "benchmark/telemetry-pilot/run-P3.failures.jsonl": {
+    "uri": "https://github.com/weirong-ui/kubestasis/blob/4864321faa001568fb607b4a07a940d76cabb0b0/docs/benchmark/telemetry-pilot/run-P3.failures.jsonl",
+    "sha256_lf": "64da2d43dd637c617c54d1a1ed114b77702a03a420ca59b9e7107c7bd086f6d1"
+  },
+  "benchmark/telemetry-pilot/run-P3.csv": {
+    "uri": "https://github.com/weirong-ui/kubestasis/blob/4864321faa001568fb607b4a07a940d76cabb0b0/docs/benchmark/telemetry-pilot/run-P3.csv",
+    "sha256_lf": "9c58f5cfadd4d3ad4892787452d8576f2f9830f612ac80bc8a1a2af6177a53e4"
+  }
+}
