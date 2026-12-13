@@ -1,0 +1,186 @@
+"""Local read-only replay and model API. Only pre-bound development cases are exposed."""
+
+import subprocess
+import sys
+from collections import OrderedDict
+from pathlib import Path
+from typing import Literal
+from uuid import uuid4
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from pydantic import BaseModel, ConfigDict, Field
+
+from . import BASE, KIT, LOCAL
+from .facts import describe
+from .ingest import digest, get_case, import_cases, read
+from .runners import Config, attempt
+from .views import CASES, RUNS, evidence_index, link, ns, rows, window
+
+WEB = Path(__file__).parent / "web"
+TEMPLATES = Jinja2Templates(directory=WEB)
+TITLES = [
+    "节点状态与决策",
+    "节点状态与决策",
+    "分区后的接管",
+    "执行区间重叠",
+    "HA 采样统计",
+    "写入结果",
+    "HPA 失败事件",
+    "两轮遥测对照",
+]
+LABELS = {k: t for k, t in zip(list(CASES)[:8], TITLES, strict=True)}
+LABELS.update({k: ("决策预测" if k[0] == "P" else "策略解释") for k in RUNS["Decide"]})
+
+
+class Body(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class ImportRequest(Body):
+    package: Literal["dev-v0.1"] = "dev-v0.1"
+
+
+class AnswerRequest(Body):
+    case_id: str
+    method: Literal["direct", "retrieval", "tools"]
+    max_input: int = Field(16000, gt=0, le=16000)
+    max_output: int = Field(1200, gt=0, le=1200)
+
+
+class EvalRequest(Body):
+    batch_id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")
+    manifest: str
+
+
+def trace(view):
+    records = sorted(rows(view), key=lambda r: ns(r["time"]))
+    lo, hi = window(view["evidence"])
+    for r in records:
+        r["link"] = link(view["id"], r)
+        r["inside"] = lo <= ns(r["time"]) < hi
+        r["display"] = " · ".join(
+            f"{key}={val}"
+            for key, val in r.items()
+            if key not in {"ref", "line", "kind", "time", "inside", "link"}
+        )
+    return records
+
+
+def chart(records):
+    series = [r for r in records if "decisions_total" in r and r["inside"]]
+    if not series:
+        return None
+    lo, hi = [ns(r["time"]) for r in (series[0], series[-1])]
+    vals = [int(r["decisions_total"]) for r in series]
+    points = []
+    for r, val in zip(series, vals, strict=True):
+        x = 44 + 632 * (ns(r["time"]) - lo) / max(hi - lo, 1)
+        y = 126 - 104 * (val - min(vals)) / max(max(vals) - min(vals), 1)
+        points.append(
+            {
+                "x": round(x, 2),
+                "y": round(y, 2),
+                "value": val,
+                "ref": r["ref"],
+                "time": r["time"][11:-1],
+            }
+        )
+    return {"points": points, "levels": range(min(vals), max(vals) + 1)}
+
+
+def create_app(config=None, db=LOCAL / "views.sqlite"):
+    config = config or Config()
+    import_cases(db)
+    app = FastAPI(title="KubeStasis Replay", version="0.1.0")
+    app.mount("/static", StaticFiles(directory=WEB), name="assets")
+    answers = OrderedDict()
+    go = read(Path("reports/go.json"))
+    if go["base"] != BASE:
+        raise ValueError("unexpected Go baseline")
+
+    def lookup(cid):
+        if cid not in CASES:
+            raise HTTPException(404, "unknown case")
+        return get_case(cid, db)
+
+    @app.get("/")
+    def index(request: Request, case: str = "D01"):
+        view = lookup(case)
+        records = trace(view)
+        return TEMPLATES.TemplateResponse(
+            request=request,
+            name="index.html",
+            context={
+                "v": view,
+                "cid": case,
+                "run": CASES[case],
+                "runs": RUNS,
+                "labels": LABELS,
+                "report": describe(view) if records else None,
+                "go": go["results"].get(case),
+                "records": records,
+                "chart": chart(records),
+                "base": BASE[:7],
+                "model": config.model,
+                "sources": list(dict.fromkeys(r["kind"] for r in records)),
+                "fields": evidence_index(view) if not records else {},
+            },
+        )
+
+    @app.get("/cases/{cid}")
+    def case_view(cid: str):
+        return lookup(cid)
+
+    @app.post("/runs/import")
+    def ingest(data: ImportRequest):
+        return import_cases(db)
+
+    @app.post("/answers")
+    def answer(data: AnswerRequest):
+        from dataclasses import replace
+
+        view = lookup(data.case_id)
+        result = attempt(
+            view, data.method, replace(config, max_input=data.max_input, max_output=data.max_output)
+        )
+        result["answer_id"] = uuid4().hex
+        if result["status"] == "ok":
+            refs = list(dict.fromkeys(ref for c in result["answer"]["claims"] for ref in c["refs"]))
+            answers[result["answer_id"]] = (data.case_id, refs)
+            while len(answers) > 100:
+                answers.popitem(last=False)
+        return result
+
+    @app.get("/answers/{key}/evidence")
+    def cited(key: str):
+        if key not in answers:
+            raise HTTPException(404, "unknown or expired answer")
+        cid, refs = answers[key]
+        index = evidence_index(lookup(cid))
+        from .views import resolve
+
+        return {"case": cid, "data": {ref: resolve(index, ref) for ref in refs}}
+
+    @app.post("/evaluations")
+    def evaluate(request: Request, data: EvalRequest):
+        if not request.client or request.client.host not in ("127.0.0.1", "::1"):
+            raise HTTPException(403, "loopback only")
+        if data.manifest != digest(KIT / "manifest.json"):
+            raise HTTPException(409, "manifest mismatch")
+        path = LOCAL / (data.batch_id + ".jsonl")
+        if not path.is_file():
+            raise HTTPException(404, "unknown batch")
+        out = LOCAL / "reports" / data.batch_id
+        proc = subprocess.run(
+            [sys.executable, "-m", "replay", "grade", str(path), "--out", str(out)],
+            capture_output=True,
+            timeout=90,
+            check=False,
+        )
+        if proc.returncode:
+            raise HTTPException(422, "invalid batch")
+        return {"batch_id": data.batch_id, "report": (out / "report.md").read_text("utf-8")}
+
+    return app

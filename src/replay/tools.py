@@ -1,0 +1,95 @@
+"""Read-only operations over a single pre-projected view."""
+
+import itertools
+
+from .views import evidence_index, ns, resolve, rows, window
+
+
+def unavailable(reason="no_data"):
+    return {"status": "unavailable", "reason": reason}
+
+
+def timeline(view, start=None, end=None, kinds=None):
+    lo, hi = window(view["evidence"])
+    if start is not None:
+        lo = max(lo, ns(start))
+    if end is not None:
+        hi = min(hi, ns(end))
+    records = []
+    previous = {}
+    for row in rows(view):
+        key = row["kind"]
+        if kinds is not None and key not in kinds:
+            continue
+        stamp = ns(row["time"])
+        if lo <= stamp < hi:
+            stream = (key, row.get("pod"))
+            prev = previous.get(stream)
+            row["interval_s"] = None if prev is None else (stamp - prev) / 1e9
+            previous[stream] = stamp
+            records.append(row)
+    if not records:
+        return unavailable()
+    return {"status": "ok", "rows": sorted(records, key=lambda r: ns(r["time"]))}
+
+
+def counter_delta(view, pod, field, start=None, end=None, max_gap_s=None):
+    if field not in {"decisions_total", "scaleup_total"}:
+        return unavailable("field")
+    series = timeline(view, start, end, ["metrics"]).get("rows", [])
+    series = [r for r in series if r["pod"] == pod and field in r]
+    if len(series) < 2:
+        return unavailable("insufficient_samples")
+    gaps = [r["interval_s"] for r in series if r["interval_s"] is not None]
+    result = {
+        "first": series[0],
+        "last": series[-1],
+        "count": len(series),
+        "max_interval_s": max(gaps),
+    }
+    if min(gaps) <= 0:
+        return {**result, **unavailable("out_of_order")}
+    if any(int(a[field]) > int(b[field]) for a, b in itertools.pairwise(series)):
+        return {**result, **unavailable("reset")}
+    if max_gap_s is not None and max(gaps) > max_gap_s:
+        return {**result, **unavailable("gap")}
+    return {**result, "status": "ok", "delta": int(series[-1][field]) - int(series[0][field])}
+
+
+def events_near(view, trial, anchors, radius_s=30):
+    if trial not in ("P1", "P2", "P3") or trial not in view["evidence"]:
+        return unavailable()
+    if not isinstance(anchors, list) or not anchors or not 0 <= radius_s <= 3600:
+        raise ValueError("invalid event window")
+    index = evidence_index(view)
+    if any(k not in index or index[k]["kind"] != trial + ".replicas" for k in anchors):
+        return unavailable("anchor")
+    matches = []
+    for r in index.values():
+        if r["kind"] != trial + ".failures":
+            continue
+        offsets = {k: (ns(r["time"]) - ns(index[k]["time"])) / 1e9 for k in anchors}
+        near = {k: d for k, d in offsets.items() if abs(d) <= radius_s}
+        if near:
+            matches.append({**r, "offset_s": near})
+    return {"status": "ok", "events": matches, "count": len(matches)}
+
+
+def evidence(view, ids):
+    index = evidence_index(view)
+    if not isinstance(ids, list) or not 1 <= len(ids) <= 32:
+        return unavailable("ids")
+    data = {k: resolve(index, k) for k in ids}
+    return {"status": "ok", "data": data} if all(data.values()) else unavailable()
+
+
+def call(view, name, args):
+    allowed = {"evidence": evidence}
+    if view["id"].startswith("D"):
+        allowed.update(timeline=timeline, counter_delta=counter_delta, events_near=events_near)
+    if not isinstance(name, str) or name not in allowed or not isinstance(args, dict):
+        return unavailable("operation")
+    try:
+        return allowed[name](view, **args)
+    except (TypeError, ValueError, KeyError, OverflowError, AttributeError):
+        return {"status": "invalid_arguments"}

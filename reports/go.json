@@ -1,0 +1,106 @@
+{
+  "base": "4864321faa001568fb607b4a07a940d76cabb0b0",
+  "files": 16,
+  "references": 767,
+  "results": {
+    "E01": {
+      "action": "None",
+      "from": 5,
+      "reason_code": "hysteresis",
+      "signals": {
+        "QPS": 4
+      },
+      "timer_op": "clear",
+      "to": 5
+    },
+    "E02": {
+      "action": "None",
+      "from": 5,
+      "reason_code": "cooldown",
+      "signals": {
+        "QPS": 1
+      },
+      "timer_op": "keep",
+      "to": 5
+    },
+    "E03": {
+      "action": "ScaleDown",
+      "from": 5,
+      "reason_code": "scale_down",
+      "signals": {
+        "QPS": 2
+      },
+      "timer_op": "keep",
+      "to": 4
+    },
+    "E04": {
+      "action": "ScaleDown",
+      "from": 2,
+      "reason_code": "scale_down",
+      "signals": {
+        "QPS": 1
+      },
+      "timer_op": "keep",
+      "to": 1
+    },
+    "E05": {
+      "action": "ScaleUp",
+      "from": 4,
+      "reason_code": "scale_up",
+      "signals": {
+        "QPS": 13
+      },
+      "timer_op": "clear",
+      "to": 10
+    },
+    "P01": {
+      "action": "None",
+      "from": 5,
+      "reason_code": "no_metrics_data",
+      "signals": {},
+      "timer_op": "clear",
+      "to": 5
+    },
+    "P02": {
+      "action": "ScaleDown",
+      "from": 5,
+      "reason_code": "scale_down",
+      "signals": {
+        "QPS": 1
+      },
+      "timer_op": "keep",
+      "to": 4
+    },
+    "P03": {
+      "action": "ScaleUp",
+      "from": 4,
+      "reason_code": "scale_up",
+      "signals": {
+        "P99Latency": 6,
+        "QPS": 3
+      },
+      "timer_op": "clear",
+      "to": 6
+    },
+    "P04": {
+      "action": "None",
+      "from": 5,
+      "reason_code": "stabilizing",
+      "signals": {
+        "QPS": 1
+      },
+      "timer_op": "keep",
+      "to": 5
+    },
+    "P05": {
+      "action": "ScaleDown",
+      "from": 5,
+      "reason_code": "scale_down",
+      "signals": {
+        "QPS": 1
+      },
+      "timer_op": "keep",
+      "to": 4
+    }
+  }
+}

@@ -1,0 +1,191 @@
+"""Convert controlled fixtures or UTC snapshots to Go inputs, without implementing Decide."""
+
+import json
+import os
+import subprocess
+import tempfile
+from pathlib import Path
+
+from . import BASE
+from .views import ns, pick, utc, validate_votes
+
+NOW = "2026-12-13T12:00:00Z"
+FIELDS = {
+    "current": "current",
+    "min": "min",
+    "max": "max",
+    "window": "window_s",
+    "cooldown": "cooldown_s",
+    "step": "step_pct",
+    "hysteresis": "hysteresis_pct",
+}
+
+
+def snapshot(key, e, at=None):
+    data = e["input"]
+    controlled = at is None
+    now = NOW if controlled else at
+    stamp = ns(now)
+    policy = True if controlled else data["has_policy"]
+    source = True if controlled else data["has_source"]
+    if type(policy) is not bool or type(source) is not bool:
+        raise ValueError("policy/source flags required")
+    values = {}
+    for name, field in FIELDS.items():
+        if policy or field == "current":
+            value = data[field]
+            if type(value) is not int or not 0 <= value < 2**31:
+                raise ValueError(field)
+            values[name] = value
+    if policy and not (
+        1 <= values["min"] <= values["max"]
+        and 1 <= values["step"] <= 100
+        and values["hysteresis"] <= 50
+    ):
+        raise ValueError("invalid effective policy")
+    votes = validate_votes(e["votes"])
+    if not (policy and source) and votes:
+        raise ValueError("unexpected votes without policy/source")
+    if policy and source and not votes:
+        raise ValueError("missing votes")
+    targets = [pick(v, ["type", "target"]) for v in votes]
+    if not controlled and policy and source:
+        expected = [pick(v, ["type", "target"]) for v in data["metrics"]]
+        if targets != expected:
+            raise ValueError("metric sequence mismatch")
+
+    def instant(relative, absolute):
+        if controlled:
+            delay = data[relative]
+            if delay is None:
+                return None
+            if type(delay) is not int or delay < 0:
+                raise ValueError("invalid elapsed time")
+            return utc(stamp - delay * 10**9)
+        value = data[absolute] if policy else None
+        if value is not None and ns(value) > stamp:
+            raise ValueError("timestamp after decision")
+        return value
+
+    return dict(
+        id=key,
+        now=now,
+        source=source,
+        policy=policy,
+        **values,
+        metrics=targets,
+        votes=votes,
+        below=instant("below_s", "below_target_since"),
+        last=instant("last_scale_s", "last_scaling_at"),
+    )
+
+
+def replay(root, batch):
+    root = Path(root).resolve()
+
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=root, text=True).strip()
+
+    if git("rev-parse", "HEAD") != BASE or git("status", "--porcelain"):
+        raise ValueError("Need a clean upstream checkout at " + BASE)
+    if len({r["id"] for r in batch}) != len(batch):
+        raise ValueError("duplicate replay IDs")
+    extra = root / "internal/scaler/offline_batch_test.go"
+    if extra.exists():
+        raise FileExistsError(extra)
+    with tempfile.TemporaryDirectory() as tmp:
+        overlay = Path(tmp) / "overlay.json"
+        bridge = Path(__file__).resolve().parent / "bridge/replay_test.go"
+        overlay.write_text(json.dumps({"Replace": {str(extra): str(bridge)}}), "utf-8")
+        inputs = Path(tmp) / "input.json"
+        inputs.write_text(json.dumps(batch), "utf-8")
+        out = Path(tmp) / "output.json"
+        subprocess.run(
+            [
+                "go",
+                "test",
+                "-overlay=" + str(overlay),
+                "-count=1",
+                "-mod=readonly",
+                "-run",
+                "^TestOfflineBatch$",
+                "./internal/scaler",
+            ],
+            cwd=root,
+            check=True,
+            env=dict(os.environ, REPLAY_BATCH=str(inputs), REPLAY_OUTPUT=str(out), GOWORK="off"),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            timeout=300,
+        )
+        results = json.loads(out.read_text("utf-8"))
+        if set(results) != {r["id"] for r in batch}:
+            raise ValueError("incomplete engine output")
+        return results
+
+
+def inspect_trace(path, root=None):
+    """Keep diagnostics by physical line. Invalid records never become model evidence."""
+    report = {"issues": [], "records": []}
+    seen = set()
+    last = {}
+    batch = []
+    for line, raw in enumerate(Path(path).read_bytes().splitlines(), 1):
+        row = {"line": line, "status": "incomplete"}
+        report["records"].append(row)
+        try:
+            r = json.loads(raw)
+            if r["v"] != 1 or r["build"] != BASE:
+                raise ValueError("version")
+            instance = (r["run"], r["instance"])
+            seq = r["seq"]
+            if (
+                not all(isinstance(i, str) and i for i in instance)
+                or type(seq) is not int
+                or seq < 0
+            ):
+                raise ValueError("identity")
+            if (*instance, seq) in seen:
+                raise ValueError("duplicate")
+            seen.add((*instance, seq))
+            stamp = ns(r["at"])
+            if instance in last:
+                old, prev, prevline = last[instance]
+                if seq != old + 1 or stamp < prev:
+                    report["issues"].append(
+                        {
+                            "from": prevline,
+                            "to": line,
+                            "reason": "out_of_order"
+                            if seq <= old or stamp < prev
+                            else "sequence_gap",
+                        }
+                    )
+            last[instance] = seq, stamp, line
+            if r.get("dropped", 0):
+                report["issues"].append(
+                    {"to": line, "reason": "queue_drops", "count": r["dropped"]}
+                )
+            stages = pick(r["result"], ["prewrite", "spec", "status"])
+            if set(stages.values()) - {"not_attempted", "ok", "failed", "unknown"}:
+                raise ValueError("write status")
+            row["writes"] = stages
+            row["failed"] = [k for k, v in stages.items() if v == "failed"]
+            if r["evaluated"] is False:
+                row["status"] = "skipped"
+                continue
+            if r["evaluated"] is not True:
+                raise ValueError("evaluated")
+            row["recorded"] = pick(r["decision"], ["action", "to", "reason_code", "timer_op"])
+            batch.append(snapshot(str(line), r, r["at"]))
+            row["status"] = "validated"
+        except (ValueError, KeyError, TypeError, OverflowError, AttributeError) as exc:
+            report["issues"].append({"line": line, "reason": str(exc)})
+    if root and batch:
+        actual = replay(root, batch)
+        for item in batch:
+            row = report["records"][int(item["id"]) - 1]
+            row["replayed"] = actual[item["id"]]
+            row["diff"] = [k for k, val in row["recorded"].items() if row["replayed"][k] != val]
+            row["status"] = "mismatch" if row["diff"] else "match"
+    return report

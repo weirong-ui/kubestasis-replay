@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ cid }} · KubeStasis Replay</title>
+<link rel="stylesheet" href="/static/style.css">
+<script defer src="/static/replay.js"></script>
+</head>
+<body data-case="{{ cid }}">
+<header><div class="wrap nav">
+<a class="brand" href="/"><img alt="" src="/static/activity.svg" width="24" height="24">KubeStasis <b>Replay</b></a>
+<nav><span class="online">本地只读</span><a href="/docs">API</a><a href="https://github.com/weirong-ui/kubestasis-replay">GitHub ↗</a></nav>
+</div></header>
+<main class="wrap">
+<div class="filters">
+<label>运行批次<select id="run">{% for name,ids in runs.items() %}<option value="{{ ids[0] }}" {{ 'selected' if name==run }}>{{ name }}</option>{% endfor %}</select></label>
+<label>问题<select id="question">{% for name,ids in runs.items() %}<optgroup label="{{ name }}">{% for id in ids %}<option value="{{ id }}" {{ 'selected' if id==cid }}>{{ id }} · {{ labels[id] }}</option>{% endfor %}</optgroup>{% endfor %}</select></label>
+<div class="baseline">基线 <a href="https://github.com/weirong-ui/kubestasis/tree/{{ base }}">{{ base }}</a></div>
+</div>
+<div class="heading"><span>{{ cid }}</span><h1>{{ v.question }}</h1></div>
+<div class="grid">
+<div class="left">
+{% if report %}
+{% if v.evidence.window %}<div class="window">UTC &nbsp; {{ v.evidence.window }}</div>{% endif %}
+{% if report.summary %}<dl>{% for k,val in report.summary.items() %}<div><dt>{{ k }}</dt><dd>{{ val }}</dd></div>{% endfor %}</dl>{% endif %}
+{% if chart %}
+<section class="chart">
+<h2>决策计数 <small>z9bf7 · decisions_total</small></h2>
+<svg viewBox="0 0 712 164" role="img" aria-label="Leader 决策计数随 UTC 时间变化">
+{% for val in chart.levels %}{% set y=126-104*loop.index0/(loop.length-1) %}
+<path class="guide" d="M44 {{ y }} H676"/><text x="9" y="{{ y+5 }}">{{ val }}</text>{% endfor %}
+<polyline points="{% for p in chart.points %}{{ p.x }},{{ p.y }} {% endfor %}"/>
+{% for p in chart.points %}
+<a href="#{{ p.ref }}" data-ref="{{ p.ref }}" aria-label="{{ p.ref }}">
+<circle cx="{{ p.x }}" cy="{{ p.y }}" r="5"><title>{{ p.time }} · {{ p.value }}</title></circle>
+</a>
+{% if loop.index0 in [0,4,8,11] %}<text x="{{ p.x }}" y="156" text-anchor="middle">{{ p.time[:8] }}</text>{% endif %}
+{% endfor %}
+</svg>
+</section>
+{% endif %}
+<div class="bar">
+<h2>证据时间线 <small id="count">{{ records|length }} 行</small></h2>
+<select id="source" aria-label="筛选来源"><option value="">全部来源</option>{% for name in sources %}<option>{{ name }}</option>{% endfor %}</select>
+</div>
+<div class="scroll" tabindex="0">
+<table><thead><tr><th>时间 UTC</th><th>来源行</th><th>观测值</th></tr></thead><tbody>
+{% for r in records %}
+<tr id="{{ r.ref }}" data-source="{{ r.kind }}"><td title="{{ r.time }}">{{ r.time[11:26] if r.time.endswith('000Z') and '.' in r.time and r.kind.endswith(('.replicas','.failures')) else r.time[11:-1] }}{% if not r.inside %}<small>窗口外</small>{% endif %}</td><td><a href="{{ r.link }}" target="_blank" rel="noreferrer">{{ r.ref }} ↗</a></td><td>{{ r.display }}</td></tr>
+{% endfor %}
+</tbody></table></div>
+{% else %}
+{% if cid in ['P04','P05'] %}
+<div class="switch">低负载持续时间
+{% for id,t in [('P04',59),('P05',60)] %}<a href="/?case={{ id }}" {{ 'aria-current=page' if cid==id }}>{{ t }} 秒</a>{% endfor %}
+</div>{% endif %}
+<h2>决策前输入</h2>
+<table><tbody>{% for key,value in fields.items() if key!='policy' and '].' not in key %}<tr id="{{ key }}"><td>{{ key }}</td><td>{{ value|tojson if value is mapping else value if value is not none else 'null' }}</td></tr>{% endfor %}</tbody></table>
+<h2 id="policy">策略说明</h2><p>{{ v.evidence.policy }}</p>
+{% endif %}
+</div>
+<aside>
+{% if report %}
+<div class="bar"><h2>能确认的事实</h2><span class="{{ 'partial' if report.missing else 'ok' }}">{{ '证据不足' if report.missing else '可确认' }}</span></div>
+{% for claim in report.claims %}
+<div class="claim">{{ claim.text }}<div class="refs">{% for ref in claim.refs %}<a href="#{{ ref.split('-')[0] }}" data-ref="{{ ref }}">{{ ref }}</a>{% endfor %}</div></div>
+{% endfor %}
+{% if report.missing %}<h3>还缺什么</h3>{% for s in report.missing %}<p>{{ s }}</p>{% endfor %}{% endif %}
+<h3>判断边界</h3>
+{% for s in report.limits %}<p>{{ s }}</p>{% endfor %}
+{% else %}
+<h2>Go 决策回放 <small>固定快照</small></h2>
+<dl><div><dt>{{ go.action }}</dt><dd>{{ go['from'] }} → {{ go.to }}</dd></div></dl>
+<p>分支 <code>{{ go.reason_code }}</code></p>
+<p>稳定计时 <code>{{ go.timer_op }}</code></p>
+{% if cid in ['P04','P05'] %}<p>{{ '持续时间尚未达到 60 秒，维持 5 副本。' if cid=='P04' else '已达到 60 秒。5 副本的 20% 为 1，单步缩至 4。' }}</p>{% endif %}
+{% endif %}
+<section class="model"><h2>模型对照</h2>
+{% if model %}<p>{{ model }}</p>
+<form id="ask"><select aria-label="评测方法" id="method"><option value="direct">直接阅读</option><option value="retrieval">检索增强</option><option value="tools">工具调用</option></select><button>生成回答</button></form>
+<div id="answer" aria-live="polite"></div>
+{% else %}<p>未配置本地模型 · 暂无评测成绩</p>{% endif %}
+</section>
+</aside>
+</div></main>
+<footer class="wrap">KubeStasis Replay &nbsp; / &nbsp; v0.1 &nbsp; · &nbsp; 公开开发题</footer>
+</body></html>
