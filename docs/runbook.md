@@ -1,0 +1,70 @@
+# 运行手册
+
+使用已克隆的仓库根目录。所有路径均相对此目录。首次安装 Python 依赖、下载上游仓库或 Go 模块可能联网。已导入的案例、本地计算和静态资源可离线使用。点击外部来源链接时浏览器会访问 GitHub。
+
+## Windows PowerShell
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[test]"
+.\.venv\Scripts\python.exe -m replay serve
+```
+
+访问 [D01](http://127.0.0.1:8765/?case=D01)。端口占用时加 `--port 8766`。前台服务用 Ctrl+C 停止。后文的 `python` 指虚拟环境中的解释器。
+
+## Linux 和 macOS
+
+```bash
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -e ".[test]"
+python -m replay serve
+```
+
+## 重新执行 Go
+
+使用 Git 和 Go 1.22 或更新版本。以下命令使用单独的只读基线副本。已有干净快照时直接传入路径。
+
+```bash
+git clone --no-checkout https://github.com/weirong-ui/kubestasis.git .local/kubestasis
+git -C .local/kubestasis checkout --detach 4864321faa001568fb607b4a07a940d76cabb0b0
+python eval/dev/verify/check.py .local/kubestasis
+python -m replay verify .local/kubestasis --save .local/go.json
+git diff --no-index --ignore-space-at-eol reports/go.json .local/go.json
+```
+
+题包脚本运行其自带的 10 个固定用例。第二条核验读取题内策略和投票，校验原文件与对应行，再将临时测试通过 `go test -overlay` 编入上游 `internal/scaler`。每场回放独立注入时钟和有序指标源，只调用 Decide。结果与评分侧的动作、目标和原因码逐项比较。应得到 16 个文件、767 条引用和 10 个结果。不同提交或工作树有改动时会停止。
+
+## 测试与诊断
+
+```bash
+python -m pytest -q
+python -m ruff check src tests
+python -m ruff format --check src tests
+```
+
+设置 `KUBESTASIS_SOURCE` 为上游路径后，pytest 会额外执行 Go 纳秒边界与重复投票集成测试。PowerShell 可用 `$env:KUBESTASIS_SOURCE = ".local/kubestasis"`。CI 独立运行证据与 Go 两个作业。
+
+| 现象 | 核对方式 |
+| --- | --- |
+| 题包哈希不符 | 对照 `git diff -- eval/dev`。题包按原字节冻结，包括换行。不要直接改写清单。 |
+| SQLite 内容过期 | 执行 `python -m replay import`。整包在事务内更新，失败时保留原视图。 |
+| 计数差不可用 | 检查同一 Pod 的样本数量、相邻时间、重置和允许的最大采样间隔。 |
+| 本地模型不可用 | 查看 JSONL 的 status 与 turns。模型不可用时页面保留确定性结果，评分单独处理失败。 |
+| 批次已存在 | 使用新的 `--out` 文件名，保留旧批次的可复核记录。 |
+
+## 本地 API
+
+| 请求 | 内容 |
+| --- | --- |
+| `POST /runs/import` | `{"package":"dev-v0.1"}`，仅允许随仓库提供的包，返回清单摘要、各题行数与时间范围 |
+| `GET /cases/D01` | 仅含题干、任务类型与可见证据 |
+| `POST /answers` | `{"case_id":"D01","method":"tools","max_input":16000,"max_output":1200}`，使用服务启动时绑定的模型 |
+| `GET /answers/{id}/evidence` | 成功回答的题内引用展开，最近 100 个成功回答保存在进程内存 |
+| `POST /evaluations` | 仅回环请求。提供 `batch_id` 和 `manifest`，读取 `.local/<batch_id>.jsonl`，校验清单摘要后启动独立评分进程 |
+
+API 只为本机单用户设计。不要将服务代理到公网。原始数据、评分输入和模型运行记录应放在忽略目录 `.local/`。对外分享前重新核对文件内容。
+
+## 试用记录
+
+尚未安排外部试用。让试用者独立定位 D01 的两个边界和首末采样，再说明 D02 缺失的观测。记录用时、求助点和首次误解。修改后交给另一位试用者重复任务。真实反馈到位前不报告节省工时。
