@@ -39,6 +39,7 @@ function focusRef(ref) {
   const target = byId(key) || byId(key.split('].')[0] + ']')
   if (!target) return
   selectGroup(null, null)
+  document.querySelectorAll('.selected').forEach(el => el.classList.remove('selected'))
   target.classList.add('selected')
   if (end) {
     const [kind, first] = key.split(':')
@@ -57,6 +58,19 @@ document.addEventListener('click', event => {
   focusRef(ref)
 })
 if (location.hash) focusRef(decodeURIComponent(location.hash.slice(1)))
+const attempts = byId('attempt')
+if (attempts) attempts.onchange = () => {
+  const url = new URL(location.href)
+  url.searchParams.set('attempt', attempts.value)
+  url.hash = 'archive'
+  location.assign(url)
+}
+for (const button of document.querySelectorAll('[data-delivered]')) {
+  button.onclick = () => {
+    selectGroup(null, button.dataset.delivered.split(' ').filter(Boolean))
+    byId('count').scrollIntoView({block: 'center'})
+  }
+}
 const form = byId('ask')
 if (form) form.onsubmit = async event => {
   event.preventDefault()

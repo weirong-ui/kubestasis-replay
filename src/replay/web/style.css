@@ -76,6 +76,24 @@ button:disabled{opacity:.6}
 #answer summary{cursor:pointer}
 #answer button{margin:8px 0}
 #answer code{white-space:pre-wrap;word-break:break-word}
+#archive{scroll-margin-top:14px}
+.breakdown{margin-top:18px;border-top:1px solid var(--line);padding-top:12px}
+.breakdown summary{cursor:pointer;color:#304556}
+@media(min-width:901px){
+.playback{grid-template-columns:minmax(0,1.55fr) minmax(380px,1fr)}
+.playback .left{position:sticky;align-self:start;top:10px;max-height:calc(100vh - 20px);overflow:auto;padding-right:4px}
+}
+#archive h3{margin:0 0 6px;color:#202d36}
+#archive select{width:100%;margin:8px 0 12px}
+#archive button{font-size:13px;margin-bottom:12px}
+#archive .claim{font-size:14px;color:#233640}
+#archive .refs span{color:#8a4400;background:#fff4e2;padding:2px 6px;max-width:100%}
+#archive .refs span.unknown{background:#fff0ed;color:#ae3926}
+#archive details{margin-top:12px}
+#archive summary{cursor:pointer;color:var(--blue)}
+#archive code{white-space:pre-wrap;display:block;font-size:12px;margin:6px 0;max-height:380px;overflow:auto}
+#archive .result{margin:8px 0;color:var(--quiet)}
+#archive .scope{padding:10px;border-left:3px solid #577eaa;background:#f2f6f9;margin-top:12px}
 .switch{margin-bottom:24px;gap:8px}
 aside dl,.left table+h2,form{margin-top:16px}
 footer.wrap{margin-top:36px;padding:16px 0 24px;border-top:1px solid var(--line)}

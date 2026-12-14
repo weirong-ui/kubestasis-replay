@@ -85,7 +85,8 @@ def execute(a):
             create_app(
                 Config(
                     a.model, a.endpoint, ranker=a.ranker, structured=a.structured, timeout=a.timeout
-                )
+                ),
+                archive=a.attempts,
             ),
             host="127.0.0.1",
             port=a.port,
@@ -107,6 +108,7 @@ def main():
     trace.add_argument("--upstream", type=Path)
     app = sub.add_parser("serve")
     app.add_argument("--port", type=int, default=8765)
+    app.add_argument("--attempts", type=Path, help="inspect a saved local batch without inference")
     run = sub.add_parser("batch")
     for command in (run, app):
         command.add_argument("--model", default="")

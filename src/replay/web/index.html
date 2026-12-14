@@ -19,7 +19,7 @@
 <div class="baseline">基线 <a href="https://github.com/weirong-ui/kubestasis/tree/{{ base }}">{{ base }}</a></div>
 </div>
 <div class="heading"><span>{{ cid }}</span><h1>{{ v.question }}</h1></div>
-<div class="grid">
+<div class="grid{{ ' playback' if archive }}">
 <div class="left">
 {% if report %}
 {% if v.evidence.window %}<div class="window" id="window">UTC &nbsp; {{ v.evidence.window }}</div>{% endif %}
@@ -78,8 +78,11 @@
 <p>稳定计时 <code>{{ go.timer_op }}</code></p>
 {% if cid in ['P04','P05'] %}<p>{{ '持续时间尚未达到 60 秒，维持 5 副本。' if cid=='P04' else '已达到 60 秒。5 副本的 20% 为 1，单步缩至 4。' }}</p>{% endif %}
 {% endif %}
-<section class="model"><h2>模型对照</h2>
+<section class="model">
+{% if not archive %}<h2>模型对照</h2>{% endif %}
+{% if archive %}{% include "archive.html" %}{% endif %}
 {% if coverage %}
+{% if archive %}<details class="breakdown"><summary>对照三种方法的首轮输入</summary>{% endif %}
 <p>首轮输入预览 · {{ ranker }}<br>点击方法筛选时间线。工具返回行另计。</p>
 <div class="coverage" role="group" aria-label="首轮输入">
 {% for group in coverage %}
@@ -88,11 +91,12 @@
 </button>
 {% endfor %}
 </div>
+{% if archive %}</details>{% endif %}
 {% endif %}
 {% if model %}<p>{{ model }}</p>
 <form id="ask"><select aria-label="评测方法" id="method"><option value="direct">直接阅读</option><option value="retrieval">检索增强</option><option value="tools">工具调用</option></select><button>生成回答</button></form>
 <div id="answer" aria-live="polite"></div>
-{% else %}<p>本次服务未配置推理模型。可离线核对首轮输入。</p>{% endif %}
+{% elif not archive %}<p>本次服务未配置推理模型。可离线核对首轮输入。</p>{% endif %}
 </section>
 </aside>
 </div></main>

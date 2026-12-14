@@ -13,6 +13,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import BASE, KIT, LOCAL
+from .audit import load_archive
 from .facts import describe
 from .ingest import digest, get_case, import_cases, read
 from .provenance import initial_refs
@@ -105,8 +106,11 @@ def coverage(view, config):
     return groups
 
 
-def create_app(config=None, db=LOCAL / "views.sqlite"):
+def create_app(config=None, db=LOCAL / "views.sqlite", archive=None):
     config = config or Config()
+    if archive and config.model:
+        raise ValueError("use --attempts for offline playback or --model for live inference")
+    preview, past = load_archive(archive) if archive else (config, {})
     import_cases(db)
     app = FastAPI(title="KubeStasis Replay", version="0.2.0")
     app.mount("/static", StaticFiles(directory=WEB), name="assets")
@@ -121,9 +125,20 @@ def create_app(config=None, db=LOCAL / "views.sqlite"):
         return get_case(cid, db)
 
     @app.get("/")
-    def index(request: Request, case: str = "D01"):
+    def index(request: Request, case: str = "D01", attempt: str = ""):
         view = lookup(case)
         records = trace(view)
+        choices = past.get(case, {})
+        if attempt and attempt not in choices:
+            raise HTTPException(404, "unknown attempt for this case")
+        selected = attempt or next(iter(choices), "")
+        saved = choices.get(selected)
+        if saved and "observed" in saved:
+            available = {r["ref"] for r in records}
+            saved = {
+                **saved,
+                "observed_rows": sorted(available.intersection(saved["observed"])),
+            }
         return TEMPLATES.TemplateResponse(
             request=request,
             name="index.html",
@@ -139,8 +154,13 @@ def create_app(config=None, db=LOCAL / "views.sqlite"):
                 "chart": chart(records),
                 "base": BASE[:7],
                 "model": config.model,
-                "coverage": coverage(view, config) if records else [],
-                "ranker": "BM25" if config.ranker == "bm25" else "词项重合",
+                "coverage": coverage(view, preview) if records else [],
+                "ranker": "BM25" if preview.ranker == "bm25" else "词项重合",
+                "archive": bool(archive),
+                "archive_model": preview.model,
+                "choices": choices,
+                "saved": saved,
+                "selected": selected,
                 "sources": list(dict.fromkeys(r["kind"] for r in records)),
                 "fields": evidence_index(view) if not records else {},
             },

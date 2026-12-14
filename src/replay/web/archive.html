@@ -1,0 +1,49 @@
+<section id="archive" aria-label="已保存的模型回答">
+<h3>离线回看</h3>
+{% if not saved %}
+<p>所选批次还没有这道题的记录。</p>
+{% else %}
+{% set labels = {'direct':'直接阅读', 'retrieval':'检索增强', 'tools':'工具调用'} %}
+<label for="attempt">{{ archive_model or '未配置模型' }}</label>
+<select id="attempt" aria-label="选择评测记录">
+{% for key, item in choices.items() %}
+<option value="{{ key }}" {{ 'selected' if selected==key }}>第 {{ item.repeat }} 轮 · {{ labels[item.method] }} · {{ item.status }}</option>
+{% endfor %}
+</select>
+{% if saved.status=='ok' %}<div class="ok">格式与引用通过 · 内容待审</div>
+{% elif saved.status=='unrun' %}<p>预检记录，未请求模型。</p>
+{% else %}<div class="partial">未通过 · {{ saved.status }}</div>{% endif %}
+{% if saved.observed is defined %}
+<p class="result">输入 {{ saved.input_tokens }} / 输出 {{ saved.output_tokens }} tokens · {{ (saved.latency_ms/1000)|round(1) }} s · {{ saved.calls|length }} 次工具调用</p>
+{% if records %}
+<button type="button" data-delivered="{{ saved.observed_rows|join(' ') }}">筛选实际发送的 {{ saved.observed_rows|length }} 行</button>
+{% endif %}
+{% for id,q in saved.queries.items() %}
+<div id="{{ id }}" class="scope">{{ id }} · {{ q.trial }} · ±{{ q.radius_s }} 秒<br>检查 {{ q.checked }} 行，命中 {{ q.count }} 条。锚点 {{ q.anchors|join('、') }}</div>
+{% endfor %}
+{% if saved.answer is mapping and saved.answer.claims is sequence and saved.answer.claims is not string %}
+{% set a=saved.answer %}
+<div class="result">模型判断 · {{ a.verdict }}{% if a.action is defined %} · {{ a.action }} → {{ a.to }}{% endif %}</div>
+{% for c in a.claims if c is mapping %}
+<div class="claim">{{ c.text }}
+<div class="refs">
+{% if c.refs is sequence and c.refs is not string %}
+{% for r in c.refs if r is string %}
+{% if saved.citations.get(r)=='observed' %}<a href="#{{ r }}" data-ref="{{ r }}">{{ r }}</a>
+{% elif saved.citations.get(r)=='not_observed' %}<span>未发送 · {{ r }}</span>
+{% else %}<span class="unknown">引用不存在 · {{ r }}</span>{% endif %}
+{% endfor %}
+{% endif %}
+</div></div>
+{% endfor %}
+{% for name,items in [('所缺观测',a.missing),('结论边界',a.limits)] %}
+{% if items is sequence and items is not string and items %}<p>{{ name }} · {{ items|join('，') }}</p>{% endif %}
+{% endfor %}
+{% endif %}
+<details><summary>查看调用和回答原文</summary>
+{% if saved.calls %}<code>{{ saved.calls|tojson(indent=2) }}</code>{% endif %}
+<code>{{ saved.response }}</code>
+</details>
+{% elif saved.status!='unrun' %}<p>该次运行中断，无法完整核验回答。</p>{% endif %}
+{% endif %}
+</section>
