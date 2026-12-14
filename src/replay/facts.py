@@ -123,10 +123,19 @@ def describe(view):
                 *refs,
             )
             for event in events:
-                offset = event["offset_s"][anchors[0]]
+                offsets = event["offset_s"]
+                relations = []
+                for ref, offset in offsets.items():
+                    anchor = next(r for r in down if r["ref"] == ref)
+                    point = f"{anchor['ts']} 秒下降点"
+                    if offset == 0:
+                        relations.append(f"与 {point}同时")
+                    else:
+                        direction = "早" if offset < 0 else "晚"
+                        relations.append(f"比 {point}{direction} {abs(offset):.3f} 秒")
                 claim(
-                    f"事件在 {event['t']:.3f} 秒，比首次下降点早 {abs(offset):.3f} 秒。",
-                    anchors[0],
+                    f"事件在 {event['t']:.3f} 秒，" + "，".join(relations) + "。",
+                    *offsets,
                     event["ref"],
                 )
         if cid == "D07":

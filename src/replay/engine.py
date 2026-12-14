@@ -10,6 +10,17 @@ from . import BASE
 from .views import ns, pick, utc, validate_votes
 
 NOW = "2026-12-13T12:00:00Z"
+REASON_CODES = {
+    "no_policy",
+    "no_metrics_source",
+    "no_metrics_data",
+    "hysteresis",
+    "stabilizing",
+    "cooldown",
+    "scale_up",
+    "scale_down",
+    "within_bounds",
+}
 FIELDS = {
     "current": "current",
     "min": "min",
@@ -135,7 +146,7 @@ def inspect_trace(path, root=None):
         report["records"].append(row)
         try:
             r = json.loads(raw)
-            if r["v"] != 1 or r["build"] != BASE:
+            if type(r["v"]) is not int or r["v"] != 1 or r["build"] != BASE:
                 raise ValueError("version")
             instance = (r["run"], r["instance"])
             seq = r["seq"]
@@ -176,7 +187,17 @@ def inspect_trace(path, root=None):
                 continue
             if r["evaluated"] is not True:
                 raise ValueError("evaluated")
-            row["recorded"] = pick(r["decision"], ["action", "to", "reason_code", "timer_op"])
+            decision = pick(r["decision"], ["action", "to", "reason_code", "timer_op"])
+            if type(decision["to"]) is not int or not 0 <= decision["to"] < 2**31:
+                raise ValueError("invalid decision.to")
+            for field, allowed in {
+                "action": {"ScaleUp", "ScaleDown", "None"},
+                "reason_code": REASON_CODES,
+                "timer_op": {"keep", "clear", "set"},
+            }.items():
+                if decision[field] not in allowed:
+                    raise ValueError("invalid decision." + field)
+            row["recorded"] = decision
             batch.append(snapshot(str(line), r, r["at"]))
             row["status"] = "validated"
         except (ValueError, KeyError, TypeError, OverflowError, AttributeError) as exc:
