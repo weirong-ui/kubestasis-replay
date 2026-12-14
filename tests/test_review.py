@@ -1,0 +1,57 @@
+import json
+
+import pytest
+
+from replay.facts import describe
+from replay.review import create_packets, reconcile
+from replay.runners import Config, attempt
+
+
+def test_blind_review(cases, tmp_path):
+    path = tmp_path / "run.jsonl"
+    out = tmp_path / "packets"
+    with path.open("w", encoding="utf-8") as f:
+        for cid in ("D01", "D02"):
+            v = cases[cid]
+            answer = describe(v)
+
+            def ask(*args, body=answer):
+                return {
+                    "choices": [{"message": {"content": json.dumps(body)}}],
+                    "usage": {"prompt_tokens": 99, "completion_tokens": 22},
+                }
+
+            item = attempt(v, "direct", Config("local-hidden-model"), ask)
+            print(json.dumps(dict(item, repeat=1)), file=f)
+    assert create_packets(path, out)["per_reviewer"] == 2
+    with pytest.raises(ValueError, match="incomplete"):
+        reconcile(path, out)
+    ids = []
+    for name in ("A", "B"):
+        folder = out / name
+        data = (folder / "answers.jsonl").read_text("utf-8")
+        assert (
+            "local-hidden-model" not in data and '"method"' not in data and '"required"' not in data
+        )
+        rows = [json.loads(line) for line in data.splitlines()]
+        assert all(r["cited"] for r in rows)
+        ids.append({r["id"] for r in rows})
+        review = {
+            r["id"]: {
+                "pass": name == "A" or r["answer"]["case"] != "D02",
+                "supported": len(r["answer"]["claims"]),
+            }
+            for r in rows
+        }
+        (folder / "review.json").write_text(json.dumps(review), "utf-8")
+    assert not ids[0] & ids[1]
+    assert reconcile(path, out) == {"disputed": 1, "resolved": 1, "pending": 1}
+    decision = out / "adjudication.json"
+    decision.write_text(
+        json.dumps({"1/direct/D02": {"pass": False, "supported": 1, "note": "one unsupported"}}),
+        "utf-8",
+    )
+    assert reconcile(path, out, decision)["pending"] == 0
+    path.write_text("", encoding="utf-8")
+    with pytest.raises(ValueError, match="changed"):
+        reconcile(path, out)

@@ -12,3 +12,9 @@ __pycache__/
 .coverage
 *.log
 *.bundle
+*.gguf
+*.partial
+*.part
+*.jsonl
+!eval/dev/**/*.jsonl
+!tests/fixtures/*.jsonl

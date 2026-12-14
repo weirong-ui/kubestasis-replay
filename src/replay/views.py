@@ -105,6 +105,8 @@ def project(raw):
         if cid.startswith("E"):
             e["known"] = pick(src["known"], ["action", "to"])
     elif run in ("S1", "S3b", "HA"):
+        if run == "HA":
+            e["definition"] = pick(src, ["definition"])["definition"]
         if run == "S1":
             e["window"] = src["window"]
             window(e)
@@ -179,7 +181,11 @@ def rows(view):
 
 def evidence_index(view):
     if view["id"].startswith("D"):
-        return {r["ref"]: r for r in rows(view)}
+        index = {r["ref"]: r for r in rows(view)}
+        e = view["evidence"]
+        index.update({key: e[key] for key in ("definition", "window") if key in e})
+        index.update({f"{k}.starts_utc": e[k]["starts_utc"] for k in ("P1", "P2", "P3") if k in e})
+        return index
     e = view["evidence"]
     index = {"policy": e["policy"]}
     for name in ("input", "known"):
@@ -193,7 +199,7 @@ def evidence_index(view):
 def resolve(index, ref):
     if ref in index:
         return [index[ref]]
-    match = re.fullmatch(r"([A-Za-z0-9.]+):(\d+)-(\d+)", ref)
+    match = re.fullmatch(r"([A-Za-z0-9.]+):([1-9][0-9]{0,8})-([1-9][0-9]{0,8})", ref)
     if match and 0 <= int(match[3]) - int(match[2]) < len(index):
         keys = [f"{match[1]}:{i}" for i in range(int(match[2]), int(match[3]) + 1)]
         if all(k in index for k in keys):

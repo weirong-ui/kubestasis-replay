@@ -22,13 +22,15 @@
 <div class="grid">
 <div class="left">
 {% if report %}
-{% if v.evidence.window %}<div class="window">UTC &nbsp; {{ v.evidence.window }}</div>{% endif %}
+{% if v.evidence.window %}<div class="window" id="window">UTC &nbsp; {{ v.evidence.window }}</div>{% endif %}
+{% if v.evidence.definition %}<p id="definition">{{ v.evidence.definition }}</p>{% endif %}
+{% for key in ['P1','P2','P3'] if key in v.evidence %}<span class="window" id="{{ key }}.starts_utc">{{ key }} · {{ v.evidence[key].starts_utc }} &nbsp;</span>{% endfor %}
 {% if report.summary %}<dl>{% for k,val in report.summary.items() %}<div><dt>{{ k }}</dt><dd>{{ val }}</dd></div>{% endfor %}</dl>{% endif %}
 {% if chart %}
 <section class="chart">
-<h2>决策计数 <small>z9bf7 · decisions_total</small></h2>
+<h2>决策计数 <small>{{ chart.pod }} · decisions_total</small></h2>
 <svg viewBox="0 0 712 164" role="img" aria-label="Leader 决策计数随 UTC 时间变化">
-{% for val in chart.levels %}{% set y=126-104*loop.index0/(loop.length-1) %}
+{% for val in chart.levels %}{% set y=126-104*loop.index0/([1,loop.length-1]|max) %}
 <path class="guide" d="M44 {{ y }} H676"/><text x="9" y="{{ y+5 }}">{{ val }}</text>{% endfor %}
 <polyline points="{% for p in chart.points %}{{ p.x }},{{ p.y }} {% endfor %}"/>
 {% for p in chart.points %}
@@ -77,12 +79,22 @@
 {% if cid in ['P04','P05'] %}<p>{{ '持续时间尚未达到 60 秒，维持 5 副本。' if cid=='P04' else '已达到 60 秒。5 副本的 20% 为 1，单步缩至 4。' }}</p>{% endif %}
 {% endif %}
 <section class="model"><h2>模型对照</h2>
+{% if coverage %}
+<p>首轮输入预览 · {{ ranker }}<br>点击方法筛选时间线。工具返回行另计。</p>
+<div class="coverage" role="group" aria-label="首轮输入">
+{% for group in coverage %}
+<button type="button" data-refs="{{ group.refs|join(' ') }}" data-method="{{ group.method }}" aria-pressed="false">
+<span>{{ group.label }}</span><progress value="{{ group.refs|length }}" max="{{ records|length }}"></progress><b>{{ group.refs|length }} / {{ records|length }}</b>
+</button>
+{% endfor %}
+</div>
+{% endif %}
 {% if model %}<p>{{ model }}</p>
 <form id="ask"><select aria-label="评测方法" id="method"><option value="direct">直接阅读</option><option value="retrieval">检索增强</option><option value="tools">工具调用</option></select><button>生成回答</button></form>
 <div id="answer" aria-live="polite"></div>
-{% else %}<p>未配置本地模型 · 暂无评测成绩</p>{% endif %}
+{% else %}<p>本次服务未配置推理模型。可离线核对首轮输入。</p>{% endif %}
 </section>
 </aside>
 </div></main>
-<footer class="wrap">KubeStasis Replay &nbsp; / &nbsp; v0.1 &nbsp; · &nbsp; 公开开发题</footer>
+<footer class="wrap">KubeStasis Replay &nbsp; / &nbsp; v0.2 &nbsp; · &nbsp; 公开开发题</footer>
 </body></html>

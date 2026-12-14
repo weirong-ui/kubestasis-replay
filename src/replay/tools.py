@@ -1,6 +1,8 @@
 """Read-only operations over a single pre-projected view."""
 
+import hashlib
 import itertools
+import json
 
 from .views import evidence_index, ns, resolve, rows, window
 
@@ -10,6 +12,10 @@ def unavailable(reason="no_data"):
 
 
 def timeline(view, start=None, end=None, kinds=None):
+    if kinds is not None and (
+        not isinstance(kinds, list) or not all(isinstance(k, str) for k in kinds)
+    ):
+        raise ValueError("kinds must be an array of strings")
     lo, hi = window(view["evidence"])
     if start is not None:
         lo = max(lo, ns(start))
@@ -59,9 +65,14 @@ def counter_delta(view, pod, field, start=None, end=None, max_gap_s=None):
 def events_near(view, trial, anchors, radius_s=30):
     if trial not in ("P1", "P2", "P3") or trial not in view["evidence"]:
         return unavailable()
-    if not isinstance(anchors, list) or not anchors or not 0 <= radius_s <= 3600:
+    if (
+        not isinstance(anchors, list)
+        or not anchors
+        or type(radius_s) not in (int, float)
+        or not 0 <= radius_s <= 3600
+    ):
         raise ValueError("invalid event window")
-    index = evidence_index(view)
+    index = {r["ref"]: r for r in rows(view)}
     if any(k not in index or index[k]["kind"] != trial + ".replicas" for k in anchors):
         return unavailable("anchor")
     matches = []
@@ -72,7 +83,28 @@ def events_near(view, trial, anchors, radius_s=30):
         near = {k: d for k, d in offsets.items() if abs(d) <= radius_s}
         if near:
             matches.append({**r, "offset_s": near})
-    return {"status": "ok", "events": matches, "count": len(matches)}
+    checked = sum(r["kind"] == trial + ".failures" for r in index.values())
+    summary = {
+        "case": view["id"],
+        "trial": trial,
+        "anchors": sorted(set(anchors)),
+        "radius_s": radius_s,
+        "checked": checked,
+        "count": len(matches),
+        "hits": [r["ref"] for r in matches],
+    }
+    source_rows = [r for r in index.values() if r["kind"] == trial + ".failures"]
+    fingerprint = json.dumps(
+        [summary, matches, source_rows], sort_keys=True, separators=(",", ":")
+    ).encode()
+    query_id = "query:" + hashlib.sha256(fingerprint).hexdigest()[:16]
+    return {
+        "status": "ok",
+        "events": matches,
+        "count": len(matches),
+        "query_id": query_id,
+        "summary": summary,
+    }
 
 
 def evidence(view, ids):

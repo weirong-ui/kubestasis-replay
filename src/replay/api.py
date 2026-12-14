@@ -15,7 +15,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from . import BASE, KIT, LOCAL
 from .facts import describe
 from .ingest import digest, get_case, import_cases, read
-from .runners import Config, attempt
+from .provenance import initial_refs
+from .runners import METHODS, Config, attempt, prepare
 from .views import CASES, RUNS, evidence_index, link, ns, rows, window
 
 WEB = Path(__file__).parent / "web"
@@ -87,13 +88,27 @@ def chart(records):
                 "time": r["time"][11:-1],
             }
         )
-    return {"points": points, "levels": range(min(vals), max(vals) + 1)}
+    return {
+        "points": points,
+        "levels": range(min(vals), max(vals) + 1),
+        "pod": series[0]["pod"].split("-")[-1],
+    }
+
+
+def coverage(view, config):
+    available = {r["ref"] for r in rows(view)}
+    groups = []
+    for method, label in zip(METHODS, ("直接阅读", "检索增强", "工具调用"), strict=True):
+        messages, removed = prepare(view, method, config.max_input, config.ranker)
+        refs = available & initial_refs(messages)
+        groups.append({"method": method, "label": label, "refs": sorted(refs), "removed": removed})
+    return groups
 
 
 def create_app(config=None, db=LOCAL / "views.sqlite"):
     config = config or Config()
     import_cases(db)
-    app = FastAPI(title="KubeStasis Replay", version="0.1.0")
+    app = FastAPI(title="KubeStasis Replay", version="0.2.0")
     app.mount("/static", StaticFiles(directory=WEB), name="assets")
     answers = OrderedDict()
     go = read(Path("reports/go.json"))
@@ -124,6 +139,8 @@ def create_app(config=None, db=LOCAL / "views.sqlite"):
                 "chart": chart(records),
                 "base": BASE[:7],
                 "model": config.model,
+                "coverage": coverage(view, config) if records else [],
+                "ranker": "BM25" if config.ranker == "bm25" else "词项重合",
                 "sources": list(dict.fromkeys(r["kind"] for r in records)),
                 "fields": evidence_index(view) if not records else {},
             },
@@ -148,7 +165,7 @@ def create_app(config=None, db=LOCAL / "views.sqlite"):
         result["answer_id"] = uuid4().hex
         if result["status"] == "ok":
             refs = list(dict.fromkeys(ref for c in result["answer"]["claims"] for ref in c["refs"]))
-            answers[result["answer_id"]] = (data.case_id, refs)
+            answers[result["answer_id"]] = (data.case_id, refs, result.get("queries", {}))
             while len(answers) > 100:
                 answers.popitem(last=False)
         return result
@@ -157,8 +174,9 @@ def create_app(config=None, db=LOCAL / "views.sqlite"):
     def cited(key: str):
         if key not in answers:
             raise HTTPException(404, "unknown or expired answer")
-        cid, refs = answers[key]
+        cid, refs, queries = answers[key]
         index = evidence_index(lookup(cid))
+        index.update(queries)
         from .views import resolve
 
         return {"case": cid, "data": {ref: resolve(index, ref) for ref in refs}}

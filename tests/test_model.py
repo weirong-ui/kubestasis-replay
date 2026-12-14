@@ -30,7 +30,7 @@ def test_projection_and_limits(cases):
         return fake_response(describe(v))
 
     result = attempt(v, "tools", cfg, model)
-    assert len(messages) == 2 and result["status"] == "ok"
+    assert len(messages) == 2 and result["status"] == "citation_not_observed"
     assert result["cost_usd"] == pytest.approx(0.00036)
     assert result["input_tokens"] == 200
     assert result["calls"][0]["status"] == "unavailable"
@@ -98,7 +98,7 @@ def test_failure_and_prompt_limits(cases):
 def test_reviews(cases):
     v = cases["D01"]
     key = keys()["D01"]
-    item = {"answer": describe(v), "status": "ok"}
+    item = attempt(v, "direct", Config("test"), lambda *_: fake_response(describe(v)))
     assert score(item, v, key, None) == ("pending", None)
     assert score(item, v, key, {"pass": True, "supported": 3}) == ("pass", 3)
     assert score(item, v, key, {"pass": True, "supported": 2})[0] == "unsupported_or_incomplete"
@@ -114,7 +114,12 @@ def test_reviews(cases):
     assert validate(p, cases["P04"]) == "ok"
     p["to"] = 4
     assert (
-        score({"answer": p, "status": "ok"}, cases["P04"], keys()["P04"], None)[0]
+        score(
+            attempt(cases["P04"], "direct", Config("test"), lambda *_: fake_response(p)),
+            cases["P04"],
+            keys()["P04"],
+            None,
+        )[0]
         == "wrong_decision"
     )
 
@@ -146,6 +151,6 @@ def test_full_batch_with_stub(monkeypatch, tmp_path, cases):
     monkeypatch.setattr(runners, "attempt", lambda v, m, c: real(v, m, c, fake))
     path = tmp_path / "stub.jsonl"
     batch(path, cases.values(), Config("stub"), repeats=3)
-    assert grade(path, tmp_path) == {"pending": 72, "schema": 90}
+    assert grade(path, tmp_path) == {"pending": 30, "citation_not_observed": 42, "schema": 90}
     report = (tmp_path / "report.md").read_text("utf-8")
     assert "汇总" in report and "待审" in report

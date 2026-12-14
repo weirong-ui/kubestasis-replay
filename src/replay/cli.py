@@ -24,6 +24,16 @@ def verify(root):
 
 
 def execute(a):
+    if a.command == "audit":
+        from .audit import inspect_attempt
+
+        return inspect_attempt(a.path, a.key, a.messages)
+    if a.command == "review":
+        from .review import create_packets, reconcile
+
+        if a.merge:
+            return reconcile(a.path, a.out, a.adjudications)
+        return create_packets(a.path, a.out)
     if a.command == "import":
         return import_cases()
     if a.command == "trace":
@@ -42,7 +52,15 @@ def execute(a):
         return grade(a.path, a.out, a.reviews)
     if a.command == "batch":
         cfg = Config(
-            a.model, a.endpoint, timeout=a.timeout, input_usd=a.input_usd, output_usd=a.output_usd
+            a.model,
+            a.endpoint,
+            timeout=a.timeout,
+            input_usd=a.input_usd,
+            output_usd=a.output_usd,
+            ranker=a.ranker,
+            model_sha256=a.model_sha256,
+            backend=a.backend,
+            structured=a.structured,
         )
         batch(a.out, load_cases(), cfg, a.repeat)
         return {
@@ -63,7 +81,15 @@ def execute(a):
 
         from .api import create_app
 
-        uvicorn.run(create_app(Config(a.model, a.endpoint)), host="127.0.0.1", port=a.port)
+        uvicorn.run(
+            create_app(
+                Config(
+                    a.model, a.endpoint, ranker=a.ranker, structured=a.structured, timeout=a.timeout
+                )
+            ),
+            host="127.0.0.1",
+            port=a.port,
+        )
 
 
 def main():
@@ -85,11 +111,26 @@ def main():
     for command in (run, app):
         command.add_argument("--model", default="")
         command.add_argument("--endpoint", default=Config.endpoint)
-    run.add_argument("--timeout", type=float, default=60)
+        command.add_argument("--timeout", type=float, default=60)
+        command.add_argument("--ranker", choices=["bm25", "overlap"], default="overlap")
+        command.add_argument(
+            "--structured", action="store_true", help="use JSON Schema constrained decoding"
+        )
+    run.add_argument("--model-sha256", default="")
+    run.add_argument("--backend", default="")
     run.add_argument("--input-usd", type=float)
     run.add_argument("--output-usd", type=float)
     run.add_argument("--repeat", type=int, choices=(1, 3), default=1)
     run.add_argument("--out", type=Path, default=LOCAL / "attempts.jsonl")
+    audit = sub.add_parser("audit", help="replay a local model attempt and verify citations")
+    audit.add_argument("path", type=Path)
+    audit.add_argument("key", help="repeat/method/case, e.g. 1/tools/D01")
+    audit.add_argument("--messages", action="store_true")
+    review = sub.add_parser("review", help="prepare or reconcile two blind review packets")
+    review.add_argument("path", type=Path)
+    review.add_argument("--out", type=Path, required=True)
+    review.add_argument("--merge", action="store_true")
+    review.add_argument("--adjudications", type=Path)
     grade = sub.add_parser("grade")
     grade.add_argument("path", type=Path)
     grade.add_argument("--reviews", type=Path)
@@ -100,5 +141,5 @@ def main():
             print(json.dumps(result, ensure_ascii=False, indent=2))
     except subprocess.CalledProcessError as exc:
         sys.exit(exc.stdout or str(exc))
-    except (ValueError, OSError, KeyError) as exc:
+    except (ValueError, OSError, KeyError, TypeError) as exc:
         sys.exit(str(exc))

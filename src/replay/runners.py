@@ -1,27 +1,28 @@
 """Case-local prompts and budgeted JSON conversations with a loopback model."""
 
-import hashlib
 import json
-import re
 import time
 from dataclasses import asdict, dataclass
 from urllib.parse import urlsplit
 
 import httpx
 
+from .provenance import PROTOCOL, citation_status, compact, fingerprint, initial_refs, returned_refs
+from .retrieval import overlap, retrieve
+from .schema import response_format
 from .tools import call
-from .views import evidence_index, ns, project, resolve, rows
+from .views import ns, project, rows
 
 METHODS = ("direct", "retrieval", "tools")
-PROMPT = """你在复盘 Kubernetes 控制器。只依据本题数据，用中文输出单个 JSON 对象，不用 Markdown。
+PROMPT = """你在复盘 Kubernetes 控制器。只依据本轮实际收到的数据，用中文输出单个 JSON 对象，不用 Markdown。
 格式 {"case":"本题编号","verdict":"answer 或 insufficient","claims":[{"text":"一个可核验事实","refs":["表名:行号"]}],"missing":[],"limits":[]}。
-每个事实都需证据，连续行可用 表名:起行-止行，策略题可引用 input.current、votes[0]、known.to 或 policy 等路径。
-预测题另给 action (None/ScaleUp/ScaleDown) 和整数 to。证据不足时仍报告已知事实并列出缺失观测。区分采样、决策、成功写入与因果。"""
-TOOL_INFO = """可先返回 {"tool":"工具名","args":{...}}，每次一个，最多 4 次，也可直接给最终答案。
+只引用本轮收到的行号或字段。每条 claim 写一个事实，refs 填字符串数组。从 ref 列原样复制行标识，例如 ["samples:12","samples:15"]。只有连续可见的多行才可用 表名:首行-末行。策略题可引用 input.current、votes[0]、known.to 或 policy 等路径。
+预测题另给 action (None/ScaleUp/ScaleDown) 和整数 to。先代入数字推算，给出简短依据。可答用 answer。无法确认时用 insufficient，仍报告已知事实并在 missing 中写明所缺观测。limits 写出结论边界。区分采样、决策、成功写入与因果。"""
+TOOL_INFO = """可先返回 {"tool":"工具名","args":{...}}，每次一个，最多 4 次。只有收到工具结果后才能引用其中的行。
 evidence(ids) 读取本题字段或行引用。"""
-DRILL_TOOLS = """timeline(start?,end?,kinds?) 按 UTC 左闭右开查询，kinds 是表名数组。
+DRILL_TOOLS = """先选工具取证，证据足够就回答，不重复相同调用。timeline(start?,end?,kinds?) 按 UTC 左闭右开查询，kinds 是 tables 中的表名数组。
 counter_delta(pod,field,start?,end?) 使用完整 Pod 名和计数字段。
-events_near(trial,anchors,radius_s=30) 仅用于遥测。trial 如 P2，anchors 为该轮副本行引用数组。"""
+events_near(trial,anchors,radius_s=30) 仅用于遥测。trial 如 P2，anchors 为该轮副本下降点的行引用数组。查询计数（包括零次）引用返回的 query_id，不能推定未返回的行。"""
 
 
 @dataclass(frozen=True)
@@ -33,8 +34,19 @@ class Config:
     timeout: float = 60
     input_usd: float | None = None
     output_usd: float | None = None
+    ranker: str = "overlap"
+    model_sha256: str = ""
+    backend: str = ""
+    structured: bool = False
 
     def __post_init__(self):
+        if self.ranker not in ("overlap", "bm25"):
+            raise ValueError("invalid ranker")
+        if self.model_sha256 and (
+            len(self.model_sha256) != 64
+            or any(c not in "0123456789abcdef" for c in self.model_sha256)
+        ):
+            raise ValueError("expected a lowercase SHA-256 digest")
         url = urlsplit(self.endpoint)
         if (
             url.scheme != "http"
@@ -56,29 +68,6 @@ class Config:
             v is not None and 0 <= v < 1e6 for v in prices
         ):
             raise ValueError("supply both USD prices per million tokens")
-
-
-def compact(x):
-    return json.dumps(x, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
-
-
-def terms(text):
-    tokens = set(re.findall(r"[a-zA-Z0-9_]+|[\u4e00-\u9fff]", text.lower()))
-    for w, alias in {
-        "租": "holder_pod",
-        "决": "decisions_total",
-        "扩": "scaleup_total",
-        "降": "replicas",
-        "缩": "replicas",
-        "副": "replicas",
-        "败": "failures",
-        "节": "ready",
-        "接": "injection",
-        "leader": "holder_pod",
-    }.items():
-        if w in tokens:
-            tokens.add(alias)
-    return tokens
 
 
 def chunks(v):
@@ -103,7 +92,7 @@ def chunks(v):
     for name, records in groups.items():
         for i in range(0, len(records), 10):
             part = records[i : i + 10]
-            keys = [k for k in part[0] if k not in ("ref", "kind")]
+            keys = [k for k in part[0] if k not in ("ref", "kind")] + ["ref"]
             out.append(
                 (
                     ns(part[0]["time"]),
@@ -113,17 +102,11 @@ def chunks(v):
     return [item for _, item in sorted(out, key=lambda x: x[0])]
 
 
-def retrieve(v, parts):
-    query = terms(v["question"])
-    ranked = sorted(range(len(parts)), key=lambda i: -len(query & terms(compact(parts[i]))))
-    return [parts[i] for i in sorted(ranked[:6])]
-
-
 def size(messages):
     return len(compact(messages).encode("utf-8")) + 32 * len(messages)
 
 
-def prepare(raw, method, limit):
+def prepare(raw, method, limit, ranker="overlap"):
     if method not in METHODS:
         raise ValueError(method)
     v = project(raw)
@@ -133,16 +116,25 @@ def prepare(raw, method, limit):
     context.update({k: {"starts_utc": e[k]["starts_utc"]} for k in ("P1", "P2", "P3") if k in e})
     parts = chunks(v)
     system = PROMPT
+    if "input" in e:
+        system += "\ncurrent 是当前副本数，want 是建议副本数。below_s 是持续低负载秒数，last_scale_s 是距上次伸缩的秒数。所有规则以 policy 为准，保持时 action 为 None，to 等于 current。"
     if method == "retrieval":
-        parts = retrieve(v, parts)
+        parts = {"bm25": retrieve, "overlap": overlap}[ranker](v, parts)
     if method == "tools":
         system += "\n" + TOOL_INFO
         if v["id"].startswith("D"):
             system += "\n" + DRILL_TOOLS
             context["tables"] = {p["table"]: p["columns"] for p in parts}
+            if any(k.endswith(".replicas") for k in context["tables"]):
+                system += '\n需要事件统计时使用 {"tool":"events_near","args":{"trial":"批次","anchors":["批次.replicas:行号"],"radius_s":30}}，每个批次一次。'
+            else:
+                system += "\n先用 timeline 查询相关表。可在 kinds 数组中一次选择多张表。"
             parts = [
                 p for p in parts if p["table"].endswith(".replicas") or p["table"] == "injection"
             ]
+    # Keep the change points for all trials even under a prefix budget.
+    if len([p for p in parts if p.get("table", "").endswith(".replicas")]) > 1:
+        parts.sort(key=lambda part: not part.get("table", "").endswith(".replicas"))
     context["evidence"] = parts
     messages = [
         {"role": "system", "content": system},
@@ -156,7 +148,7 @@ def prepare(raw, method, limit):
     return messages, removed
 
 
-def validate(answer, v):
+def validate(answer, v, observed=None, queries=None):
     if (
         not isinstance(answer, dict)
         or answer.get("case") != v["id"]
@@ -174,7 +166,6 @@ def validate(answer, v):
         or type(answer.get("to")) is not int
     ):
         return "schema"
-    index = evidence_index(v)
     if not answer["claims"]:
         return "empty"
     for c in answer["claims"]:
@@ -185,9 +176,11 @@ def validate(answer, v):
             or not isinstance(c.get("refs"), list)
         ):
             return "schema"
-        if not c["refs"] or not all(isinstance(r, str) and resolve(index, r) for r in c["refs"]):
-            return "citation"
-    return "ok"
+    return citation_status(answer, v, observed, queries)
+
+
+def reject_constant(value):
+    raise ValueError("non-finite JSON number: " + value)
 
 
 def request(cfg, messages, remaining, timeout):
@@ -199,7 +192,9 @@ def request(cfg, messages, remaining, timeout):
                 "temperature": 0,
                 "messages": messages,
                 "max_tokens": remaining,
-                "response_format": {"type": "json_object"},
+                "response_format": response_format(messages)
+                if cfg.structured
+                else {"type": "json_object"},
             },
         )
         response.raise_for_status()
@@ -208,7 +203,7 @@ def request(cfg, messages, remaining, timeout):
 
 def attempt(raw, method, cfg, ask=request):
     view = project(raw)
-    messages, removed = prepare(view, method, cfg.max_input)
+    messages, removed = prepare(view, method, cfg.max_input, cfg.ranker)
     settings = asdict(cfg)
     settings.pop("endpoint")
     result = {
@@ -221,8 +216,14 @@ def attempt(raw, method, cfg, ask=request):
         "calls": [],
         "turns": [],
         "cost_usd": None,
-        "prompt_sha256": hashlib.sha256(compact(messages).encode()).hexdigest(),
+        "protocol": PROTOCOL,
+        "prompt_sha256": fingerprint(messages),
+        "observed_refs": [],
+        "queries": {},
+        "initial_refs": sorted(initial_refs(messages)),
     }
+    observed = set()
+    pending = initial_refs(messages)
     started = time.monotonic()
 
     def run():
@@ -235,7 +236,24 @@ def attempt(raw, method, cfg, ask=request):
                 return "budget"
             if elapsed >= cfg.timeout:
                 return "timeout"
+            request_hash = fingerprint(
+                {
+                    "messages": messages,
+                    "format": response_format(messages)
+                    if cfg.structured
+                    else {"type": "json_object"},
+                    "max_tokens": remaining,
+                    "temperature": 0,
+                }
+            )
             response = ask(cfg, messages, remaining, cfg.timeout - elapsed)
+            observed.update(pending)
+            result["observed_refs"] = sorted(observed)
+            if result["calls"]:
+                previous = result["calls"][-1]
+                previous["delivered"] = True
+                if "query_id" in previous and not previous.get("truncated"):
+                    result["queries"][previous["query_id"]] = previous["summary"]
             usage = response["usage"]
             inp, out = usage["prompt_tokens"], usage["completion_tokens"]
             if any(type(n) is not int or n < 0 for n in (inp, out)):
@@ -243,34 +261,89 @@ def attempt(raw, method, cfg, ask=request):
             result["input_tokens"] += inp
             result["output_tokens"] += out
             result["turns"].append(
-                {"input": inp, "output": out, "model": response.get("model", cfg.model)}
+                {
+                    "input": inp,
+                    "output": out,
+                    "model": response.get("model", cfg.model),
+                    "request_sha256": request_hash,
+                    "refs": sorted(pending),
+                }
             )
             if time.monotonic() - started > cfg.timeout:
                 return "timeout"
             if result["input_tokens"] > cfg.max_input or out > remaining:
                 return "budget"
             content = response["choices"][0]["message"]["content"]
+            result["turns"][-1]["content"] = content
             try:
-                obj = json.loads(content)
-            except (json.JSONDecodeError, TypeError):
+                obj = json.loads(content, parse_constant=reject_constant)
+            except (ValueError, TypeError):
                 return "invalid_json"
             if not isinstance(obj, dict) or "tool" not in obj:
                 result["answer"] = obj
-                return validate(obj, view)
+                return validate(obj, view, observed, result["queries"])
             if method != "tools" or len(result["calls"]) >= 4:
                 return "tool_budget"
-            value = call(view, obj["tool"], obj.get("args", {}))
+            repeated = any(
+                c["name"] == obj["tool"] and c["args"] == obj.get("args", {})
+                for c in result["calls"]
+            )
+            if repeated:
+                value = {
+                    "status": "duplicate",
+                    "reason": "已查询过相同参数，请根据已收到的证据作答。",
+                    "final_required": True,
+                }
+            else:
+                value = call(view, obj["tool"], obj.get("args", {}))
+            if "rows" in value:
+                # Send field names once. The ref column includes the source table and line.
+                columns = list(
+                    dict.fromkeys(k for r in value["rows"] for k in r if k not in ("line", "kind"))
+                )
+                value = {
+                    "status": "ok",
+                    "columns": columns,
+                    "rows": [[r.get(k) for k in columns] for r in value["rows"]],
+                }
             info = {"name": obj["tool"], "args": obj.get("args", {}), "status": value["status"]}
+            info.update(delivered=False, result_sha256=fingerprint(value))
+            if "query_id" in value:
+                info.update(query_id=value["query_id"], summary=value["summary"])
             result["calls"].append(info)
             messages.append({"role": "assistant", "content": content})
-            if len(result["calls"]) == 4:
+            tables = set(json.loads(messages[1]["content"]).get("tables", {}))
+            covered = {
+                entry["summary"]["trial"]
+                for entry in result["calls"]
+                if entry.get("summary") and not entry.get("truncated")
+            }
+            trials = {table.split(".")[0] for table in tables if table.endswith(".replicas")}
+            args = obj.get("args", {})
+            all_tables = (
+                obj["tool"] == "timeline"
+                and value["status"] == "ok"
+                and set(args.get("kinds") or []) == tables
+                and not ({"start", "end"} & args.keys())
+            )
+            if len(result["calls"]) == 4 or all_tables or (trials and trials <= covered):
                 value["final_required"] = True
+            if value.get("final_required"):
+                value["instruction"] = (
+                    "现在给出最终回答。根据已收到的证据说明能确认的事实和缺口，不再重复提问。"
+                )
             messages.append({"role": "user", "content": compact(value)})
             if size(messages) + result["input_tokens"] > cfg.max_input:
                 info["truncated"] = True
                 messages[-1]["content"] = compact(
                     {"status": "result_too_large", "final_required": len(result["calls"]) == 4}
                 )
+
+            sent = json.loads(messages[-1]["content"])
+            info["sent_sha256"] = fingerprint(sent)
+            pending.clear()
+            pending.update(returned_refs(view, sent))
+            info["refs"] = sorted(pending)
 
     try:
         result["status"] = run()

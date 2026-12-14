@@ -7,7 +7,9 @@ from itertools import combinations
 from statistics import median
 
 from . import KIT
+from .audit import verify_attempt
 from .ingest import digest, load_cases, read
+from .provenance import PROTOCOL
 from .runners import METHODS, validate
 
 
@@ -34,9 +36,9 @@ def ratio(n, d):
 
 def score(item, v, key, review):
     answer = item.get("answer")
-    error = item["status"]
+    error = verify_attempt(item, v)
     if error == "ok":
-        error = validate(answer, v)
+        error = validate(answer, v, item["observed_refs"], item["queries"])
     if error == "ok" and answer["verdict"] != key["verdict"]:
         error = "wrong_verdict"
     if (
@@ -45,8 +47,8 @@ def score(item, v, key, review):
         and any(answer[k] != key[k] for k in ("action", "to"))
     ):
         error = "wrong_decision"
-    if error == "not_configured":
-        return "unrun", None
+    if error in ("unrun", "untraceable", "trace_mismatch"):
+        return error, None
     count = (
         len(answer["claims"])
         if isinstance(answer, dict) and isinstance(answer.get("claims"), list)
@@ -71,7 +73,7 @@ def score(item, v, key, review):
 
 
 def table(rows):
-    done = [r for r in rows if r["grade"] != "unrun"]
+    done = [r for r in rows if r["grade"] not in ("unrun", "untraceable", "trace_mismatch")]
     pending = sum(r["grade"] == "pending" for r in done)
     needed = [r for r in done if r["expected"] == "insufficient"]
     answerable = [r for r in done if r["expected"] == "answer"]
@@ -114,21 +116,33 @@ def grade(path, out, reviews=None):
     views = {v["id"]: v for v in load_cases()}
     answers = keys()
     manual = read(reviews) if reviews else {}
+    if not isinstance(manual, dict):
+        raise TypeError("invalid review file")
     records = []
     seen = set()
     config = None
     manifest = digest(KIT / "manifest.json")
     for line in path.read_text("utf-8").splitlines():
         item = json.loads(line)
+        if item.get("protocol") != PROTOCOL:
+            raise ValueError("untraceable: use the matching protocol to grade legacy records")
         cid = item["case"]
         key = f"{item['repeat']}/{item['method']}/{cid}"
-        if key in seen or item["method"] not in METHODS or item["manifest"] != manifest:
+        if (
+            cid not in views
+            or type(item["repeat"]) is not int
+            or key in seen
+            or item["method"] not in METHODS
+            or item["manifest"] != manifest
+        ):
             raise ValueError("invalid batch " + key)
         seen.add(key)
         if config is not None and config != item["config"]:
             raise ValueError("mixed configurations")
         config = item["config"]
         status, supported = score(item, views[cid], answers[cid], manual.get(key))
+        if status in ("trace_mismatch", "untraceable"):
+            raise ValueError(f"{key}: {status}")
         answer = item.get("answer")
         answer = answer if isinstance(answer, dict) else {}
         claims = answer.get("claims")
@@ -145,6 +159,12 @@ def grade(path, out, reviews=None):
                 "claims": len(claims) if isinstance(claims, list) else 0,
                 "supported": supported,
                 "tools": len(item["calls"]),
+                "prompt_sha256": item.get("prompt_sha256"),
+                "initial_rows": sum(":" in r for r in item.get("initial_refs", [])),
+                "observed_rows": sum(
+                    ":" in r and not r.startswith("query:") for r in item.get("observed_refs", [])
+                ),
+                "query_count": len(item.get("queries", {})),
                 **{
                     k: item[k]
                     for k in (
@@ -196,6 +216,12 @@ def grade(path, out, reviews=None):
     lines = [
         "# 公开开发题评测",
         "",
+        f"协议 {PROTOCOL} · 检索 {config['ranker']} · 模型 {config['model'] or '未配置'}",
+        "",
+        f"推理后端 {config['backend'] or '未登记'} · JSON Schema {'开启' if config['structured'] else '关闭'}",
+        "",
+        f"模型 SHA-256 `{config['model_sha256'] or '未登记'}`",
+        "",
         f"清单 SHA-256 `{manifest}`",
         "",
         "18 道相关开发题。未配置的任务排除出分母。语义审核完成前不对方法排名。累计用量仅含已回传的计数。",
@@ -209,12 +235,55 @@ def grade(path, out, reviews=None):
             lines.append(mdrow([method, n, *table([r for r in group if r["repeat"] == n])]))
         if len(rounds) > 1:
             lines.append(mdrow([method, "汇总", *table(group)]))
-    lines.extend(["", "## 同题配对", "", "仅统计双方均有最终判分的配对。每轮重复同一批题。", ""])
+    indexed = {(r["repeat"], r["case"], r["method"]): r for r in records}
+    lines.extend(
+        [
+            "",
+            "## 初始输入与证据覆盖",
+            "",
+            "按首轮请求的消息摘要比较。每格为首轮计划提供的原始行数 / 实际有模型响应的累计原始行数。策略题按字段核验，查询摘要单列。",
+            "",
+            "| 题号 | 直接阅读 | 检索 | 工具 | 直接与检索首轮 | 查询摘要 |",
+            "| --- | --- | --- | --- | --- | --- |",
+        ]
+    )
+    identical = set()
+    for cid in views:
+        current = [indexed[1, cid, m] for m in METHODS]
+        matched = current[0]["prompt_sha256"] == current[1]["prompt_sha256"]
+        if matched:
+            identical.add(cid)
+        lines.append(
+            mdrow(
+                [
+                    cid,
+                    *[
+                        f"{r['initial_rows']} / {r['observed_rows']}"
+                        if cid.startswith("D")
+                        else "字段"
+                        for r in current
+                    ],
+                    "相同" if matched else "不同",
+                    current[2]["query_count"],
+                ]
+            )
+        )
+    lines.extend(
+        [
+            "",
+            f"首轮消息完全相同的题目共 {len(identical)}/{len(views)}。上表展示第一轮，各轮详见 CSV。",
+            "",
+            "## 同题配对",
+            "",
+            "仅统计双方均有最终判分的配对。每轮重复同一批题。",
+            "",
+        ]
+    )
     for left, right in combinations(METHODS, 2):
         paired = {
             (r["repeat"], r["case"], r["method"]): r["grade"] == "pass"
             for r in records
-            if r["grade"] not in ("unrun", "pending")
+            if r["grade"] not in ("unrun", "pending", "trace_mismatch", "untraceable")
         }
         tally = Counter(
             paired[n, c, left] - paired[n, c, right]
@@ -225,6 +294,17 @@ def grade(path, out, reviews=None):
         lines.append(
             f"- {left} 对 {right} 共 {sum(tally.values())} 对，胜 {tally[1]} / 平 {tally[0]} / 负 {tally[-1]}"
         )
+        if (left, right) == ("direct", "retrieval"):
+            for label, group in (("相同输入", identical), ("不同输入", set(views) - identical)):
+                by_group = Counter(
+                    paired[n, c, left] - paired[n, c, right]
+                    for n in rounds
+                    for c in group
+                    if (n, c, left) in paired and (n, c, right) in paired
+                )
+                lines.append(
+                    f"  - {label}共 {sum(by_group.values())} 对，胜 {by_group[1]} / 平 {by_group[0]} / 负 {by_group[-1]}"
+                )
     lines.extend(["", "## 逐题状态", ""])
     for k, n in sorted(Counter(r["grade"] for r in records).items()):
         lines.append(f"- {k} × {n}")
