@@ -31,12 +31,16 @@ def test_blind_review(cases, tmp_path):
     for name in ("A", "B"):
         folder = out / name
         data = (folder / "answers.jsonl").read_text("utf-8")
+        form = (folder / "review.html").read_text("utf-8")
+        assert "local-hidden-model" not in form and "1/direct" not in form
+        assert "coordinator" not in form and "request_sha256" not in form
         assert (
             "local-hidden-model" not in data and '"method"' not in data and '"required"' not in data
         )
         rows = [json.loads(line) for line in data.splitlines()]
         assert all(r["cited"] for r in rows)
         ids.append({r["id"] for r in rows})
+        assert all(r["id"] in form for r in rows)
         review = {
             r["id"]: {
                 "pass": name == "A" or r["answer"]["case"] != "D02",
@@ -46,6 +50,7 @@ def test_blind_review(cases, tmp_path):
         }
         (folder / "review.json").write_text(json.dumps(review), "utf-8")
     assert not ids[0] & ids[1]
+    assert not any(code in form for code in ids[0])
     assert reconcile(path, out) == {"disputed": 1, "resolved": 1, "pending": 1}
     decision = out / "adjudication.json"
     decision.write_text(
@@ -62,3 +67,23 @@ def test_blind_review(cases, tmp_path):
     path.write_text("", encoding="utf-8")
     with pytest.raises(ValueError, match="changed"):
         reconcile(path, out)
+
+
+def test_claim_disagreement_and_incomplete_flags(tmp_path):
+    path = tmp_path / "review-log.jsonl"
+    path.write_text("test", "utf-8")
+    data = {
+        "batch_sha256": digest(path),
+        "assignments": {"A": {"alpha": "entry"}, "B": {"beta": "entry"}},
+        "claims": {"entry": 2},
+    }
+    (tmp_path / "coordinator.json").write_text(json.dumps(data), "utf-8")
+    for folder, key, flags in (("A", "alpha", [True, False]), ("B", "beta", [False, True])):
+        (tmp_path / folder).mkdir()
+        row = {"pass": False, "supported": 1, "claim_support": flags}
+        (tmp_path / folder / "review.json").write_text(json.dumps({key: row}), "utf-8")
+    assert reconcile(path, tmp_path) == {"disputed": 1, "resolved": 0, "pending": 1}
+    row["claim_support"] = [True, None]
+    (tmp_path / "A" / "review.json").write_text(json.dumps({"alpha": row}), "utf-8")
+    with pytest.raises(ValueError, match="claim support"):
+        reconcile(path, tmp_path)

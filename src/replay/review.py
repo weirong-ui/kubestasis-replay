@@ -4,6 +4,8 @@ import json
 import secrets
 from pathlib import Path
 
+from jinja2 import Environment, FileSystemLoader
+
 from .audit import verify_attempt
 from .ingest import KIT, digest, load_cases, read
 from .provenance import compact
@@ -53,6 +55,8 @@ def create_packets(path: Path, out: Path):
         "assignments": {},
         "claims": {k: len(v["answer"]["claims"]) for k, v in entries.items()},
     }
+    templates = Environment(loader=FileSystemLoader(Path(__file__).parent / "web"), autoescape=True)
+    form = templates.get_template("review.html")
     for name in ("A", "B"):
         folder = out / name
         folder.mkdir()
@@ -60,9 +64,11 @@ def create_packets(path: Path, out: Path):
         secrets.SystemRandom().shuffle(keys)
         ids = {secrets.token_hex(8): key for key in keys}
         private["assignments"][name] = ids
+        rows = [{"id": code, **entries[key]} for code, key in ids.items()]
         with (folder / "answers.jsonl").open("x", encoding="utf-8") as f:
-            for code, key in ids.items():
-                print(compact({"id": code, **entries[key]}), file=f)
+            for row in rows:
+                print(compact(row), file=f)
+        (folder / "review.html").write_text(form.render(rows=rows), "utf-8")
         template = {code: {"pass": None, "supported": None, "note": ""} for code in ids}
         (folder / "review.json").write_text(json.dumps(template, indent=2), "utf-8")
     (out / "coordinator.json").write_text(json.dumps(private, indent=2), "utf-8")
@@ -79,6 +85,15 @@ def decision(row, count):
         raise ValueError("incomplete review or invalid supported count")
     if row["pass"] and row["supported"] != count:
         raise ValueError("passing decision requires support for every claim")
+    if "claim_support" in row:
+        flags = row["claim_support"]
+        if (
+            not isinstance(flags, list)
+            or len(flags) != count
+            or any(type(flag) is not bool for flag in flags)
+            or sum(flags) != row["supported"]
+        ):
+            raise ValueError("claim support disagrees with summary")
     return {"pass": row["pass"], "supported": row["supported"]}
 
 
@@ -108,7 +123,12 @@ def reconcile(path, out, adjudications=None):
     for key, count in private["claims"].items():
         a, b = reviews["A"][key], reviews["B"][key]
         left, right = decision(a, count), decision(b, count)
-        if left == right:
+        same_claims = (
+            "claim_support" not in a
+            or "claim_support" not in b
+            or a["claim_support"] == b["claim_support"]
+        )
+        if left == right and same_claims:
             final[key] = left
         else:
             differences[key] = {"A": a, "B": b}

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>独立复核 · KubeStasis Replay</title>
+<style>{% include 'review.css' %}</style>
+</head>
+<body>
+<header><div class="wrap spread">
+<div class="brand"><b>KubeStasis</b> Replay <span>独立复核</span></div>
+<div class="buttons">
+<input type="file" id="file" accept=".json,application/json" hidden>
+<button id="load">导入草稿</button>
+<button id="draft">保存草稿</button>
+<button id="export" class="primary">导出复核表</button>
+</div></div></header>
+<main class="wrap">
+<div class="spread steps">
+<div class="buttons">
+<button id="prev">上一题</button>
+<select aria-label="跳转题目" id="jump"></select>
+<button id="next">下一题</button>
+</div>
+<div class="buttons"><progress id="progress" value="0"></progress><output id="status"></output></div>
+</div>
+<p id="notice" role="status"></p>
+<div class="caption" id="caption"></div><h1 id="question"></h1>
+<div class="layout">
+<section>
+<div class="spread"><h2>题内证据</h2><button id="reset" hidden>查看全部证据</button></div>
+<div class="pane" id="evidence"></div>
+</section>
+<section class="review">
+<h2>逐条复核</h2>
+<p class="hint">先根据题内证据独立判断。展开回答后，点击引用核对出处。每条陈述中的所有事实都有对应证据时，才选择「支持」。</p>
+<button id="reveal" class="primary">查看回答</button>
+<div id="work" hidden>
+<div id="answer"></div>
+<h3>整题判断</h3>
+<p class="hint">结论正确、事实完整、所有陈述都有支持，且没有超出证据范围的推断时才通过。</p>
+<div class="buttons" id="decision">
+<button data-value="true" aria-pressed="false">通过</button>
+<button data-value="false" aria-pressed="false">不通过</button>
+</div>
+<label for="note">复核说明</label>
+<textarea id="note" rows="4" placeholder="记录缺失的事实、证据行或判断依据"></textarea>
+<div class="spread"><span id="state"></span><button id="todo">下一道未完成题</button></div>
+</div>
+</section>
+</div>
+<footer>仅在当前页面编辑。离开前请保存草稿，全部完成后导出复核表。</footer>
+</main>
+<script type="application/json" id="packet">{{ rows|tojson }}</script>
+<script>{% include 'review.js' %}</script>
+</body></html>
