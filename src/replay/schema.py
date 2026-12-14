@@ -1,6 +1,8 @@
-"""Optional local decoder constraint. Only structure is constrained, never answers or sources."""
+"""Optional decoder constraints derived exclusively from messages sent to the model."""
 
 import json
+
+from .provenance import initial_refs
 
 
 def obj(**fields):
@@ -16,11 +18,28 @@ def array(t, limit=6):
     return {"type": "array", "items": t, "maxItems": limit}
 
 
-def response_format(messages):
+def policy_refs(messages):
+    """Collect policy fields from the initial view and delivered evidence responses."""
+    refs = initial_refs(messages)
+    for message in messages[2:]:
+        if message["role"] != "user":
+            continue
+        value = json.loads(message["content"])
+        if value.get("status") != "ok":
+            continue
+        for name, entries in value.get("data", {}).items():
+            refs.add(name)
+            if name.startswith("votes[") and name.endswith("]"):
+                refs.update(f"{name}.{k}" for k in entries[0])
+    return sorted(refs)
+
+
+def response_format(messages, field_refs=False):
     context = json.loads(messages[1]["content"])
     case = context["id"]
     text = {"type": "string", "minLength": 1}
     strings = array(text, 3)
+    ref = {"enum": policy_refs(messages)} if field_refs and case[0] in "PE" else text
     prediction = (
         {"action": {"enum": ["None", "ScaleUp", "ScaleDown"]}, "to": {"type": "integer"}}
         if case.startswith("P")
@@ -29,7 +48,7 @@ def response_format(messages):
     answer = obj(
         case={"const": case},
         verdict={"enum": ["answer", "insufficient"]},
-        claims={**array(obj(text=text, refs={**array(text, 10), "minItems": 1})), "minItems": 1},
+        claims={**array(obj(text=text, refs={**array(ref, 10), "minItems": 1})), "minItems": 1},
         **prediction,
         missing=strings,
         limits=strings,

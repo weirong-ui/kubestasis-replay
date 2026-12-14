@@ -272,6 +272,8 @@ def grade(path, out, reviews=None):
         "",
         f"推理后端 {config['backend'] or '未登记'} · JSON Schema {'开启' if config['structured'] else '关闭'}",
         "",
+        f"策略题引用字段约束 {'开启' if config.get('field_refs') else '关闭'}",
+        "",
         f"模型 SHA-256 `{config['model_sha256'] or '未登记'}`",
         "",
         f"清单 SHA-256 `{manifest}`",

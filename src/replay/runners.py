@@ -38,8 +38,11 @@ class Config:
     model_sha256: str = ""
     backend: str = ""
     structured: bool = False
+    field_refs: bool = False
 
     def __post_init__(self):
+        if type(self.field_refs) is not bool or (self.field_refs and not self.structured):
+            raise ValueError("field references require --structured")
         if self.ranker not in ("overlap", "bm25"):
             raise ValueError("invalid ranker")
         if self.model_sha256 and (
@@ -183,6 +186,10 @@ def reject_constant(value):
     raise ValueError("non-finite JSON number: " + value)
 
 
+def output_format(cfg, messages):
+    return response_format(messages, cfg.field_refs) if cfg.structured else {"type": "json_object"}
+
+
 def request(cfg, messages, remaining, timeout):
     with httpx.Client(trust_env=False, timeout=timeout) as client:
         response = client.post(
@@ -192,9 +199,7 @@ def request(cfg, messages, remaining, timeout):
                 "temperature": 0,
                 "messages": messages,
                 "max_tokens": remaining,
-                "response_format": response_format(messages)
-                if cfg.structured
-                else {"type": "json_object"},
+                "response_format": output_format(cfg, messages),
             },
         )
         response.raise_for_status()
@@ -239,9 +244,7 @@ def attempt(raw, method, cfg, ask=request):
             request_hash = fingerprint(
                 {
                     "messages": messages,
-                    "format": response_format(messages)
-                    if cfg.structured
-                    else {"type": "json_object"},
+                    "format": output_format(cfg, messages),
                     "max_tokens": remaining,
                     "temperature": 0,
                 }

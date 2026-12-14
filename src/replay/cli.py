@@ -61,6 +61,7 @@ def execute(a):
             model_sha256=a.model_sha256,
             backend=a.backend,
             structured=a.structured,
+            field_refs=a.field_refs,
         )
         batch(a.out, load_cases(), cfg, a.repeat)
         return {
@@ -84,7 +85,12 @@ def execute(a):
         uvicorn.run(
             create_app(
                 Config(
-                    a.model, a.endpoint, ranker=a.ranker, structured=a.structured, timeout=a.timeout
+                    a.model,
+                    a.endpoint,
+                    ranker=a.ranker,
+                    structured=a.structured,
+                    timeout=a.timeout,
+                    field_refs=a.field_refs,
                 ),
                 archive=a.attempts,
             ),
@@ -117,6 +123,11 @@ def main():
         command.add_argument("--ranker", choices=["bm25", "overlap"], default="overlap")
         command.add_argument(
             "--structured", action="store_true", help="use JSON Schema constrained decoding"
+        )
+        command.add_argument(
+            "--field-refs",
+            action="store_true",
+            help="limit P/E citations to visible field names (requires --structured)",
         )
     run.add_argument("--model-sha256", default="")
     run.add_argument("--backend", default="")
