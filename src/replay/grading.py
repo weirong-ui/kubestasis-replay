@@ -7,9 +7,9 @@ from itertools import combinations
 from statistics import median
 
 from . import KIT
-from .audit import verify_attempt
+from .audit import INTERRUPTED, verify_attempt
 from .ingest import digest, load_cases, read
-from .provenance import PROTOCOL
+from .provenance import PROTOCOL, fingerprint
 from .review import decision, read_decisions
 from .runners import METHODS, validate
 
@@ -43,6 +43,39 @@ def decision_match(answer, key):
         and type(answer.get("to")) is int
         and answer["to"] == key["to"]
         and answer.get("action") == key["action"]
+    )
+
+
+def diagnostics(item):
+    """Keep hashes and counts for paired checks without exporting response text."""
+    calls = item["calls"]
+    responses = [turn["content"] for turn in item["turns"] if "content" in turn]
+    return {
+        "status": item["status"],
+        "turns": len(item["turns"]),
+        "delivered_calls": sum(c["delivered"] for c in calls),
+        "truncated_calls": sum(bool(c.get("truncated")) for c in calls),
+        "unavailable_calls": sum(c["status"] == "unavailable" for c in calls),
+        "duplicate_calls": sum(c["status"] == "duplicate" for c in calls),
+        "response_sha256": fingerprint(responses)
+        if responses and item["status"] not in INTERRUPTED
+        else None,
+    }
+
+
+def consistency(indexed, identical, rounds):
+    """Equal first messages form a control. Compare raw outputs, not correctness."""
+    same = eligible = 0
+    for n in rounds:
+        for cid in identical:
+            a, b = (indexed[n, cid, m]["response_sha256"] for m in METHODS[:2])
+            if a and b:
+                eligible += 1
+                same += a == b
+    return (
+        f"相同输入组共有 {len(identical) * len(rounds)} 对。"
+        f"在双方均有完整回复记录的配对中，原文完全相同的比例为 {ratio(same, eligible)}。"
+        "逐字一致只反映复现情况，不能证明答案正确。"
     )
 
 
@@ -182,6 +215,7 @@ def grade(path, out, reviews=None):
                     ":" in r and not r.startswith("query:") for r in item.get("observed_refs", [])
                 ),
                 "query_count": len(item.get("queries", {})),
+                **diagnostics(item),
                 **{
                     k: item[k]
                     for k in (
@@ -297,9 +331,48 @@ def grade(path, out, reviews=None):
             "",
             f"首轮消息完全相同的题目共 {len(identical)}/{len(views)}。上表展示第一轮，各轮详见 CSV。",
             "",
+            consistency(indexed, identical, rounds),
+            "",
+            "## 工具调用",
+            "",
+            "工具组可以直接作答。下表按实际尝试统计，已回传表示后端对携带工具结果或其替代消息的请求作出了响应。各计数可能重叠。",
+            "",
+            "| 轮次 | 已运行 | 未调工具 | 调用 | 已回传 | 超长替换 | 无数据 | 重复 | 可引用查询摘要 |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        ]
+    )
+    for n in rounds:
+        group = [
+            r
+            for r in records
+            if r["method"] == "tools" and r["repeat"] == n and r["grade"] != "unrun"
+        ]
+        lines.append(
+            mdrow(
+                [
+                    n,
+                    len(group),
+                    sum(r["tools"] == 0 for r in group),
+                    *(
+                        sum(r[k] for r in group)
+                        for k in (
+                            "tools",
+                            "delivered_calls",
+                            "truncated_calls",
+                            "unavailable_calls",
+                            "duplicate_calls",
+                            "query_count",
+                        )
+                    ),
+                ]
+            )
+        )
+    lines.extend(
+        [
+            "",
             "## 同题配对",
             "",
-            "仅统计双方均有最终判分的配对。每轮重复同一批题。",
+            "仅统计双方均有最终判分的配对。待审题被排除可能引入偏差，平局包括双方均失败。每轮重复同一批题。",
             "",
         ]
     )

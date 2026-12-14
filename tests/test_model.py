@@ -4,7 +4,7 @@ import json
 import pytest
 
 from replay.facts import describe
-from replay.grading import decision_match, grade, keys, score
+from replay.grading import decision_match, diagnostics, grade, keys, score
 from replay.runners import Config, attempt, batch, prepare, validate
 
 
@@ -133,6 +133,8 @@ def test_full_preflight(tmp_path, cases):
         batch(file, cases.values(), Config())
     assert len(file.read_text("utf-8").splitlines()) == 54
     assert "N/A" in (tmp_path / "report.md").read_text("utf-8")
+    with (tmp_path / "scores.csv").open(encoding="utf-8-sig") as f:
+        assert all(not row["response_sha256"] for row in csv.DictReader(f))
     with file.open("a", encoding="utf-8") as f:
         f.write(file.read_text("utf-8").splitlines()[0] + "\n")
     with pytest.raises(ValueError, match="invalid batch"):
@@ -155,6 +157,23 @@ def test_full_batch_with_stub(monkeypatch, tmp_path, cases):
     assert grade(path, tmp_path) == {"pending": 30, "citation_not_observed": 42, "schema": 90}
     report = (tmp_path / "report.md").read_text("utf-8")
     assert "汇总" in report and "待审" in report
+    assert "原文完全相同的比例为 39/39 (100.0%)" in report
+    assert "| 3 | 18 | 18 | 0 | 0 | 0 | 0 | 0 | 0 |" in report
+
+
+def test_tool_and_response_diagnostics(cases):
+    def repeated(*args):
+        return fake_response({"tool": "evidence", "args": {"ids": ["metrics:49"]}})
+
+    item = attempt(cases["D02"], "tools", Config("test"), repeated)
+    row = diagnostics(item)
+    assert row["turns"] == 5 and row["delivered_calls"] == 4
+    assert row["unavailable_calls"] == 1 and row["duplicate_calls"] == 3
+    assert len(row["response_sha256"]) == 64
+    item["turns"][0]["content"] += " "
+    assert row["response_sha256"] != diagnostics(item)["response_sha256"]
+    assert diagnostics(dict(item, status="timeout"))["response_sha256"] is None
+    assert "metrics:49" not in str(row)
 
 
 def test_prediction_diagnostic_keeps_citation_failure(monkeypatch, tmp_path, cases):
