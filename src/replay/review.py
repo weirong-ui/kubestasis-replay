@@ -5,26 +5,31 @@ import secrets
 from pathlib import Path
 
 from .audit import verify_attempt
-from .ingest import digest, load_cases, read
+from .ingest import KIT, digest, load_cases, read
 from .provenance import compact
 from .views import evidence_index, resolve
 
 
 def create_packets(path: Path, out: Path):
     views = {v["id"]: v for v in load_cases()}
+    manifest = digest(KIT / "manifest.json")
     entries = {}
+    seen = set()
     for line in path.read_text("utf-8").splitlines():
         item = json.loads(line)
         cid = item["case"]
+        key = f"{item['repeat']}/{item['method']}/{cid}"
+        if item.get("manifest") != manifest:
+            raise ValueError("manifest mismatch")
+        if key in seen:
+            raise ValueError("duplicate answers")
+        seen.add(key)
         view = views[cid]
         status = verify_attempt(item, view)
         if status in ("trace_mismatch", "untraceable"):
             raise ValueError("unverifiable batch")
         if status != "ok":
             continue
-        key = f"{item['repeat']}/{item['method']}/{cid}"
-        if key in entries:
-            raise ValueError("duplicate answers")
         index = evidence_index(view) | item["queries"]
         answer = {
             k: v
@@ -66,7 +71,8 @@ def create_packets(path: Path, out: Path):
 
 def decision(row, count):
     if (
-        type(row.get("pass")) is not bool
+        not isinstance(row, dict)
+        or type(row.get("pass")) is not bool
         or type(row.get("supported")) is not int
         or not 0 <= row["supported"] <= count
     ):
@@ -74,6 +80,16 @@ def decision(row, count):
     if row["pass"] and row["supported"] != count:
         raise ValueError("passing decision requires support for every claim")
     return {"pass": row["pass"], "supported": row["supported"]}
+
+
+def read_decisions(path, reviews):
+    data = read(reviews)
+    if not isinstance(data, dict) or data.get("batch_sha256") != digest(path):
+        raise ValueError("review batch mismatch")
+    decisions = data.get("decisions")
+    if not isinstance(decisions, dict):
+        raise TypeError("invalid review file")
+    return decisions
 
 
 def reconcile(path, out, adjudications=None):
@@ -103,7 +119,8 @@ def reconcile(path, out, adjudications=None):
                 final[key] = decision(adjudicated[key], count)
     if set(adjudicated) - set(differences):
         raise ValueError("adjudication applies only to disputed items")
-    for name, data in (("disputes", differences), ("resolved", final)):
+    resolved = {"batch_sha256": private["batch_sha256"], "decisions": final}
+    for name, data in (("disputes", differences), ("resolved", resolved)):
         (out / f"{name}.json").write_text(json.dumps(data, ensure_ascii=False, indent=2), "utf-8")
     return {
         "disputed": len(differences),

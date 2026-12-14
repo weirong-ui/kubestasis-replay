@@ -1,9 +1,10 @@
+import csv
 import json
 
 import pytest
 
 from replay.facts import describe
-from replay.grading import grade, keys, score
+from replay.grading import decision_match, grade, keys, score
 from replay.runners import Config, attempt, batch, prepare, validate
 
 
@@ -154,3 +155,41 @@ def test_full_batch_with_stub(monkeypatch, tmp_path, cases):
     assert grade(path, tmp_path) == {"pending": 30, "citation_not_observed": 42, "schema": 90}
     report = (tmp_path / "report.md").read_text("utf-8")
     assert "汇总" in report and "待审" in report
+
+
+def test_prediction_diagnostic_keeps_citation_failure(monkeypatch, tmp_path, cases):
+    from replay import runners
+
+    answer = {
+        "case": "P04",
+        "action": "None",
+        "to": 5,
+        "verdict": "answer",
+        "claims": [{"text": "保持 5", "refs": ["input:current"]}],
+        "missing": [],
+        "limits": [],
+    }
+    key = keys()["P04"]
+    assert decision_match(answer, key)
+    assert not decision_match(dict(answer, to=5.0), key)
+    assert not decision_match(dict(answer, case="P05"), key)
+    assert not decision_match(dict(answer, action="ScaleDown"), key)
+    assert not decision_match(dict(answer, to=True), dict(key, to=1))
+    assert not decision_match(None, key)
+
+    def fake(cfg, messages, *_):
+        cid = json.loads(messages[1]["content"])["id"]
+        return fake_response(answer if cid == "P04" else {})
+
+    monkeypatch.setattr(runners, "attempt", lambda v, m, c: attempt(v, m, c, fake))
+    path = tmp_path / "predictions.jsonl"
+    batch(path, cases.values(), Config("local"))
+    assert grade(path, tmp_path) == {"citation": 3, "schema": 51}
+    with (tmp_path / "scores.csv").open(encoding="utf-8-sig") as f:
+        rows = list(csv.DictReader(f))
+    for r in rows:
+        if r["case"] == "P04":
+            assert r["decision_match"] == "True" and r["grade"] == "citation"
+        else:
+            assert r["decision_match"] == ("False" if r["case"].startswith("P") else "")
+    assert "1/5 (20.0%) | 0/5 (0.0%)" in (tmp_path / "report.md").read_text("utf-8")

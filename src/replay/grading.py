@@ -10,6 +10,7 @@ from . import KIT
 from .audit import verify_attempt
 from .ingest import digest, load_cases, read
 from .provenance import PROTOCOL
+from .review import decision, read_decisions
 from .runners import METHODS, validate
 
 
@@ -34,6 +35,17 @@ def ratio(n, d):
     return f"{n}/{d} ({n / d:.1%})" if d else "N/A"
 
 
+def decision_match(answer, key):
+    """Compare the two prediction fields alone, even for rejected citations."""
+    return (
+        isinstance(answer, dict)
+        and answer.get("case") == key["id"]
+        and type(answer.get("to")) is int
+        and answer["to"] == key["to"]
+        and answer.get("action") == key["action"]
+    )
+
+
 def score(item, v, key, review):
     answer = item.get("answer")
     error = verify_attempt(item, v)
@@ -41,11 +53,7 @@ def score(item, v, key, review):
         error = validate(answer, v, item["observed_refs"], item["queries"])
     if error == "ok" and answer["verdict"] != key["verdict"]:
         error = "wrong_verdict"
-    if (
-        error == "ok"
-        and v["id"].startswith("P")
-        and any(answer[k] != key[k] for k in ("action", "to"))
-    ):
+    if error == "ok" and v["id"].startswith("P") and not decision_match(answer, key):
         error = "wrong_decision"
     if error in ("unrun", "untraceable", "trace_mismatch"):
         return error, None
@@ -77,6 +85,7 @@ def table(rows):
     pending = sum(r["grade"] == "pending" for r in done)
     needed = [r for r in done if r["expected"] == "insufficient"]
     answerable = [r for r in done if r["expected"] == "answer"]
+    predictions = [r for r in done if r["case"].startswith("P")]
     cost = [r["cost_usd"] for r in done]
     rates = []
     for kind in "PED":
@@ -95,6 +104,7 @@ def table(rows):
     return [
         len(done),
         pending,
+        ratio(sum(r["decision_match"] for r in predictions), len(predictions)),
         *rates,
         support,
         "待审"
@@ -115,9 +125,7 @@ def table(rows):
 def grade(path, out, reviews=None):
     views = {v["id"]: v for v in load_cases()}
     answers = keys()
-    manual = read(reviews) if reviews else {}
-    if not isinstance(manual, dict):
-        raise TypeError("invalid review file")
+    manual = read_decisions(path, reviews) if reviews else {}
     records = []
     seen = set()
     config = None
@@ -140,7 +148,13 @@ def grade(path, out, reviews=None):
         if config is not None and config != item["config"]:
             raise ValueError("mixed configurations")
         config = item["config"]
-        status, supported = score(item, views[cid], answers[cid], manual.get(key))
+        review = None
+        if key in manual:
+            answer = item.get("answer")
+            if not isinstance(answer, dict) or not isinstance(answer.get("claims"), list):
+                raise ValueError("no claims to review")
+            review = decision(manual[key], len(answer["claims"]))
+        status, supported = score(item, views[cid], answers[cid], review)
         if status in ("trace_mismatch", "untraceable"):
             raise ValueError(f"{key}: {status}")
         answer = item.get("answer")
@@ -154,6 +168,9 @@ def grade(path, out, reviews=None):
                 "repeat": item["repeat"],
                 "model": config["model"],
                 "grade": status,
+                "decision_match": decision_match(answer, answers[cid])
+                if cid.startswith("P") and status != "unrun"
+                else None,
                 "expected": answers[cid]["verdict"],
                 "verdict": answer.get("verdict"),
                 "claims": len(claims) if isinstance(claims, list) else 0,
@@ -198,6 +215,7 @@ def grade(path, out, reviews=None):
         "轮次",
         "已运行",
         "待审",
+        "P动作和目标",
         "P通过",
         "E通过",
         "D通过",
@@ -224,7 +242,13 @@ def grade(path, out, reviews=None):
         "",
         f"清单 SHA-256 `{manifest}`",
         "",
+        f"批次 SHA-256 `{digest(path)}`",
+        "",
+        f"单题上限为输入 {config['max_input']}、输出 {config['max_output']} tokens、{config['timeout']:g} 秒。",
+        "",
         "18 道相关开发题。未配置的任务排除出分母。语义审核完成前不对方法排名。累计用量仅含已回传的计数。",
+        "",
+        "P 动作和目标只核对题号、动作和整数目标，分母包含全部已运行预测题。P 通过还要求格式、引用和判断正确。解释是否得到支持另需人工复核。",
         "",
         mdrow(headers),
         mdrow(["---"] * len(headers)),
@@ -306,8 +330,10 @@ def grade(path, out, reviews=None):
                     f"  - {label}共 {sum(by_group.values())} 对，胜 {by_group[1]} / 平 {by_group[0]} / 负 {by_group[-1]}"
                 )
     lines.extend(["", "## 逐题状态", ""])
+    lines.extend([mdrow(["主判分", *METHODS, "合计"]), mdrow(["---"] * (len(METHODS) + 2))])
     for k, n in sorted(Counter(r["grade"] for r in records).items()):
-        lines.append(f"- {k} × {n}")
+        counts = Counter(r["method"] for r in records if r["grade"] == k)
+        lines.append(mdrow([k, *(counts[m] for m in METHODS), n]))
     lines.extend(["", "[查看逐题 CSV](scores.csv)", ""])
     (out / "report.md").write_text("\n".join(lines), "utf-8")
     return dict(Counter(r["grade"] for r in records))

@@ -3,7 +3,8 @@ import json
 import pytest
 
 from replay.facts import describe
-from replay.review import create_packets, reconcile
+from replay.ingest import KIT, digest
+from replay.review import create_packets, read_decisions, reconcile
 from replay.runners import Config, attempt
 
 
@@ -22,7 +23,7 @@ def test_blind_review(cases, tmp_path):
                 }
 
             item = attempt(v, "direct", Config("local-hidden-model"), ask)
-            print(json.dumps(dict(item, repeat=1)), file=f)
+            print(json.dumps(dict(item, repeat=1, manifest=digest(KIT / "manifest.json"))), file=f)
     assert create_packets(path, out)["per_reviewer"] == 2
     with pytest.raises(ValueError, match="incomplete"):
         reconcile(path, out)
@@ -52,6 +53,12 @@ def test_blind_review(cases, tmp_path):
         "utf-8",
     )
     assert reconcile(path, out, decision)["pending"] == 0
+    decisions = read_decisions(path, out / "resolved.json")
+    assert not decisions["1/direct/D02"]["pass"]
+    assert decisions["1/direct/D01"]["pass"]
+    path.write_text(path.read_text("utf-8").replace("local-hidden-model", "another-model"), "utf-8")
+    with pytest.raises(ValueError, match="review batch mismatch"):
+        read_decisions(path, out / "resolved.json")
     path.write_text("", encoding="utf-8")
     with pytest.raises(ValueError, match="changed"):
         reconcile(path, out)

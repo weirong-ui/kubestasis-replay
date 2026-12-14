@@ -37,4 +37,6 @@ python -m replay review .local/study.jsonl --out .local/round1 --merge --adjudic
 python -m replay grade .local/study.jsonl --reviews .local/round1/resolved.json --out .local/reviewed
 ```
 
+`resolved.json` 保存批次摘要 `batch_sha256` 与按题目键索引的 `decisions`。评分时会核对原始文件字节，换行变化也会造成不匹配。不要复用同名题目的其他批次结论。
+
 确认 pending 分歧为零，再发布复核结论。自动失败不能由人工改为通过。对未进入复核包的错误答案，若需计算完整断言支持率，仍应独立核实其全部断言。没有人工复核的报告必须保留待审标记。
