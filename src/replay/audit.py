@@ -149,6 +149,11 @@ def load_archive(path):
                 raise ValueError(f"{report['id']}: {status}")
             current[key] = record = {"status": status, "method": method, "repeat": n}
             if status in INCOMPLETE:
+                if status in INTERRUPTED:
+                    record["diagnostics"] = {
+                        k: item.get(k)
+                        for k in ("latency_ms", "input_tokens", "output_tokens", "calls", "turns")
+                    }
                 continue
             record.update(
                 latency_ms=item["latency_ms"],

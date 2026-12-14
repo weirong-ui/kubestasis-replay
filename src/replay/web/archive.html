@@ -44,6 +44,13 @@
 {% if saved.calls %}<code>{{ saved.calls|tojson(indent=2) }}</code>{% endif %}
 <code>{{ saved.response }}</code>
 </details>
-{% elif saved.status!='unrun' %}<p>该次运行中断，无法完整核验回答。</p>{% endif %}
+{% elif saved.status!='unrun' %}
+<p>该次运行中断，未完成轨迹核验。以下仅展示本地记录的诊断信息。</p>
+{% if saved.diagnostics is defined %}
+<details><summary>查看中断前的调用记录</summary>
+<code>{{ saved.diagnostics|tojson(indent=2) }}</code>
+</details>
+{% endif %}
+{% endif %}
 {% endif %}
 </section>

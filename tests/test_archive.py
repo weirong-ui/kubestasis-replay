@@ -98,8 +98,45 @@ def test_archive_handles_unrun_and_incomplete(tmp_path, cases):
     path = tmp_path / "batch.jsonl"
     save(path, dict(item, status="timeout"))
     _, past = load_archive(path)
-    assert past["D01"]["1/tools"] == {"status": "timeout", "method": "tools", "repeat": 1}
+    saved = past["D01"]["1/tools"]
+    assert saved["status"] == "timeout" and "observed" not in saved
+    assert saved["diagnostics"]["turns"] == item["turns"]
+    assert saved["diagnostics"]["calls"] == item["calls"]
     item = attempt(cases["D01"], "tools", Config())
     save(path, dict(item, repeat=1, manifest=digest(KIT / "manifest.json")))
     _, past = load_archive(path)
     assert past["D01"]["1/tools"]["status"] == "unrun"
+
+
+def test_interrupted_archive_keeps_partial_output_unverified(tmp_path, cases):
+    turns = 0
+
+    def backend(*args):
+        nonlocal turns
+        turns += 1
+        if turns == 2:
+            raise TimeoutError
+        return {
+            "choices": [{"message": {"content": '{"tool":"timeline","args":{"kinds":["nodes"]}}'}}],
+            "usage": {"prompt_tokens": 100, "completion_tokens": 20},
+        }
+
+    item = attempt(cases["D01"], "tools", Config("example"), backend)
+    assert item["status"] == "timeout" and not item["calls"][0]["delivered"]
+    path = tmp_path / "interrupted.jsonl"
+    save(path, dict(item, repeat=1, manifest=digest(KIT / "manifest.json")))
+    app = create_app(db=tmp_path / "archive.sqlite", archive=path)
+
+    async def check():
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1"
+        ) as client:
+            page = await client.get("/?case=D01")
+            section = page.text.split('<section id="archive"', 1)[1].split("</section>", 1)[0]
+            assert "未完成轨迹核验" in section
+            assert "查看中断前的调用记录" in section
+            assert '"input_tokens": 100' in section and '"delivered": false' in section
+            assert "data-delivered=" not in section and "data-ref=" not in section
+            assert "格式与引用通过" not in section
+
+    asyncio.run(check())
