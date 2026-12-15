@@ -35,6 +35,17 @@ git diff --no-index --ignore-space-at-eol reports/go.json .local/go.json
 
 题包脚本运行其自带的 10 个固定用例。第二条核验读取题内策略和投票，校验原文件与对应行，再将临时测试通过 `go test -overlay` 编入上游 `internal/scaler`。每场回放独立注入时钟和有序指标源，只调用 Decide。结果与评分侧的动作、目标和原因码逐项比较。应得到 16 个文件、767 条引用和 10 个结果。不同提交或工作树有改动时会停止。
 
+## 复算历史遥测
+
+沿用上一步的固定快照，在 28 轮稳定窗口实验中检查 D07、D08 共用的事件邻近判断。该步骤只需 Python 与 Git。
+
+```bash
+python -m replay sweep .local/kubestasis --save .local/sweep.md
+git diff --no-index reports/sweep.md .local/sweep.md
+```
+
+[逐轮明细](../reports/sweep.md)列出了失败原行和相对下降点的偏移。每轮以元数据记录的 UTC 起点对齐，排除采集前后的事件。对比的是副本采样时刻，无法推断实际执行缩容的时刻。空文件须有相符的零条登记。任一文件缺失、采样间隔或计数不符都会终止复算。
+
 ## 测试与诊断
 
 ```bash
@@ -43,7 +54,7 @@ python -m ruff check src tests
 python -m ruff format --check src tests
 ```
 
-设置 `KUBESTASIS_SOURCE` 为上游路径后，pytest 会额外执行 Go 纳秒边界与重复投票集成测试。PowerShell 可用 `$env:KUBESTASIS_SOURCE = ".local/kubestasis"`。CI 独立运行证据与 Go 两个作业。
+设置 `KUBESTASIS_SOURCE` 为上游路径后，pytest 会额外执行 Go 纳秒边界、重复投票与稳定窗口遥测集成测试。PowerShell 可用 `$env:KUBESTASIS_SOURCE = ".local/kubestasis"`。CI 独立运行证据与 Go 两个作业。
 
 | 现象 | 核对方式 |
 | --- | --- |

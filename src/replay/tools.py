@@ -62,6 +62,15 @@ def counter_delta(view, pod, field, start=None, end=None, max_gap_s=None):
     return {**result, "status": "ok", "delta": int(series[-1][field]) - int(series[0][field])}
 
 
+def nearby_offsets(stamp_ns, anchors_ns, radius_s):
+    """Keep signed offsets to every matching anchor, including both endpoints."""
+    return {
+        key: delta / 1e9
+        for key, at in anchors_ns.items()
+        if abs(delta := stamp_ns - at) <= radius_s * 1e9
+    }
+
+
 def events_near(view, trial, anchors, radius_s=30):
     if trial not in ("P1", "P2", "P3") or trial not in view["evidence"]:
         return unavailable()
@@ -75,12 +84,12 @@ def events_near(view, trial, anchors, radius_s=30):
     index = {r["ref"]: r for r in rows(view)}
     if any(k not in index or index[k]["kind"] != trial + ".replicas" for k in anchors):
         return unavailable("anchor")
+    anchors_ns = {key: ns(index[key]["time"]) for key in anchors}
     matches = []
     for r in index.values():
         if r["kind"] != trial + ".failures":
             continue
-        offsets = {k: (ns(r["time"]) - ns(index[k]["time"])) / 1e9 for k in anchors}
-        near = {k: d for k, d in offsets.items() if abs(d) <= radius_s}
+        near = nearby_offsets(ns(r["time"]), anchors_ns, radius_s)
         if near:
             matches.append({**r, "offset_s": near})
     checked = sum(r["kind"] == trial + ".failures" for r in index.values())

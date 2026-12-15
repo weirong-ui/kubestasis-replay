@@ -52,4 +52,6 @@ jobs:
       - run: python eval/dev/verify/check.py "$KUBESTASIS_SOURCE"
       - run: python -m replay verify "$KUBESTASIS_SOURCE" --save .local/go.json
       - run: diff -u reports/go.json .local/go.json
-      - run: python -m pytest tests/test_engine.py -q
+      - run: python -m replay sweep "$KUBESTASIS_SOURCE" --save .local/sweep.md
+      - run: diff -u reports/sweep.md .local/sweep.md
+      - run: python -m pytest tests/test_engine.py tests/test_sweep.py -q

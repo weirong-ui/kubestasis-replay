@@ -24,6 +24,10 @@ def verify(root):
 
 
 def execute(a):
+    if a.command == "sweep":
+        from .sweep import check_sweep
+
+        return check_sweep(a.upstream, a.save)
     if a.command == "compare-fields":
         from .comparison import compare_fields
 
@@ -129,6 +133,9 @@ def main():
     check = sub.add_parser("verify")
     check.add_argument("upstream", type=Path)
     check.add_argument("--save", type=Path)
+    sweep = sub.add_parser("sweep", help="audit the additional 28 historical telemetry runs")
+    sweep.add_argument("upstream", type=Path)
+    sweep.add_argument("--save", type=Path)
     trace = sub.add_parser("trace")
     trace.add_argument("path", type=Path)
     trace.add_argument("--upstream", type=Path)
