@@ -1,9 +1,11 @@
+import asyncio
 import csv
 import json
 
+import httpx
 import pytest
 
-from replay import runners
+from replay import api, runners
 from replay.comparison import compare_fields
 from replay.grading import grade
 from replay.ingest import digest
@@ -127,3 +129,43 @@ def test_paired_comparison(tmp_path, cases, monkeypatch):
     grade(path, preflight)
     with pytest.raises(ValueError, match="matching model"):
         compare_fields(preflight, changed)
+
+
+def test_published_examples_play_back_without_log_or_inference(tmp_path, cases, monkeypatch):
+    out = generate(tmp_path, cases, monkeypatch, field_refs=True)
+    log = out / "log.jsonl"
+    item = json.loads(log.read_bytes().splitlines()[0])
+    log.unlink()
+    sample = out / "examples.json"
+    sample.write_text(json.dumps({"1/direct/P01": item["turns"][0]["content"]}), "utf-8")
+    assert check_report(out)["scores"] == 30
+    monkeypatch.setattr(api, "PUBLISHED", {"policy": ("test", out)})
+
+    def no_model(*args, **kwargs):
+        raise AssertionError("unexpected model call")
+
+    monkeypatch.setattr(api, "attempt", no_model)
+    app = api.create_app(db=tmp_path / "views.sqlite")
+
+    async def check():
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1"
+        ) as client:
+            page = await client.get("/study?study=policy")
+            assert page.status_code == 200 and page.text.count('class="cell ') == 30
+            assert "private example" not in page.text
+            resp = await client.get("/?study=policy&case=P01&attempt=1/direct")
+            assert resp.status_code == 200 and "private example" in resp.text
+            assert "预测题自动通过" in resp.text and "生成回答" not in resp.text
+            for path in [
+                "/?study=policy&case=P02",
+                "/?study=policy&case=P01&attempt=2/direct",
+                "/study?study=policy&record=1/direct/P99",
+                "/study?study=other",
+            ]:
+                assert (await client.get(path)).status_code == 404
+
+    asyncio.run(check())
+    sample.write_text(json.dumps({"1/direct/P01": "other response"}), "utf-8")
+    with pytest.raises(ValueError, match="example digest"):
+        check_report(out)

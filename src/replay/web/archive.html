@@ -1,5 +1,8 @@
 <section id="archive" aria-label="已保存的模型回答">
-<h3>离线回看</h3>
+{% if study %}
+<h3>公开回答示例</h3>
+<p><a href="/study?study={{ study }}&amp;record={{ selected }}/{{ cid }}">返回评测对照</a> · 原文摘要已与逐题结果核对</p>
+{% else %}<h3>离线回看</h3>{% endif %}
 {% if not saved %}
 <p>所选批次还没有这道题的记录。</p>
 {% else %}
@@ -10,7 +13,9 @@
 <option value="{{ key }}" {{ 'selected' if selected==key }}>第 {{ item.repeat }} 轮 · {{ labels[item.method] }} · {{ item.status }}</option>
 {% endfor %}
 </select>
-{% if saved.status=='ok' %}<div class="ok">格式与引用通过 · 内容待审</div>
+{% if study and saved.grade=='wrong_decision' %}<div class="partial">格式与引用通过 · 决策与 Go 结果不同</div>
+{% elif study and saved.grade=='pass' %}<div class="ok">预测题自动通过 · 推理依据待核实</div>
+{% elif saved.status=='ok' %}<div class="ok">格式与引用通过 · 内容待审</div>
 {% elif saved.status=='unrun' %}<p>预检记录，未请求模型。</p>
 {% else %}<div class="partial">未通过 · {{ saved.status }}</div>{% endif %}
 {% if saved.observed is defined %}

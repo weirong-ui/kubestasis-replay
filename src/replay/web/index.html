@@ -10,7 +10,7 @@
 <body data-case="{{ cid }}">
 <header><div class="wrap nav">
 <a class="brand" href="/"><img alt="" src="/static/activity.svg" width="24" height="24">KubeStasis <b>Replay</b></a>
-<nav><span class="online">本地只读</span><a href="/docs">API</a><a href="https://github.com/weirong-ui/kubestasis-replay">GitHub ↗</a></nav>
+<nav><span class="online">本地只读</span>{% if studies %}<a href="/study{% if study %}?study={{ study }}&amp;record={{ selected }}/{{ cid }}{% endif %}">模型评测</a>{% endif %}<a href="/docs">API</a><a href="https://github.com/weirong-ui/kubestasis-replay">GitHub ↗</a></nav>
 </div></header>
 <main class="wrap">
 <div class="filters">

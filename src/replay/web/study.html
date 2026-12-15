@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>模型评测 · KubeStasis Replay</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/study.css">
+<script defer src="/static/study.js"></script>
+</head>
+<body>
+<header><div class="wrap nav">
+<a class="brand" href="/"><img alt="" src="/static/activity.svg" width="24" height="24">KubeStasis <b>Replay</b></a>
+<nav><span class="online">离线报告</span><a href="/">证据复盘</a><a href="https://github.com/weirong-ui/kubestasis-replay">GitHub ↗</a></nav>
+</div></header>
+<main class="wrap" data-study="{{ study }}" data-current="{{ current }}">
+<div class="study-header">
+<div><h1>模型评测</h1>
+<p>{{ config.model }} · {{ config.ranker|upper }} · {{ questions|length }} 道公开题 × 3 种方法 × {{ rounds|length }} 轮</p></div>
+<nav aria-label="实验批次">{% for key, label in studies.items() %}
+<a href="/study?study={{ key }}" {% if key==study %}aria-current="page"{% endif %}>{{ label }}</a>
+{% endfor %}</nav>
+</div>
+<div class="stats">
+<div><span>总尝试次数</span><b>{{ records|length }}</b></div>
+<div><span>预测动作与目标匹配</span><b>{{ matched }} <small>/ {{ predictions }}</small></b></div>
+<div><span>预测题自动通过</span><b>{{ passing }} <small>/ {{ predictions }}</small></b></div>
+<div><span>待语义复核</span><b>{{ counts.get('pending',0) }}</b></div>
+<div><span>单次耗时中位数</span><b>{{ median_seconds }} <small>秒</small></b></div>
+</div>
+<div class="segments" aria-hidden="true">{% for key,count in counts.items() %}<span class="{{ key }}" style="flex:{{ count }}"></span>{% endfor %}</div>
+<div class="legend">{% for key,count in counts.items() %}<span><i class="{{ key }}"></i>{{ legend[key] }} <b>{{ count }}</b></span>{% endfor %}</div>
+<div class="layout">
+<section id="matrix" aria-label="按题号查看评测记录">
+<div class="controls">
+<h2>逐题对照</h2>
+<div>
+<select id="family" aria-label="题目类型"><option value="">所有题型</option>
+{% for v,label in [('D','历史复盘'),('P','决策预测'),('E','策略解释')] %}
+{% if (v + '01') in questions %}<option value="{{ v }}">{{ label }}</option>{% endif %}{% endfor %}</select>
+<select id="status" aria-label="按结果筛选"><option value="">所有结果</option>
+{% for key in counts %}<option value="{{ key }}">{{ legend[key] }}</option>{% endfor %}</select>
+</div></div>
+<p class="hint" id="hint">数字代表轮次。点选任一格查看这次回答的记录。</p>
+<table class="cases" aria-describedby="hint">
+<thead><tr><th scope="col">题号<span>与场景</span></th>{% for label in methods.values() %}<th scope="col">{{ label }}</th>{% endfor %}</tr></thead>
+<tbody>
+{% for cid in questions %}
+<tr data-id="{{ cid }}"><th scope="row">{{ cid }} <span>{{ titles[cid] }}</span></th>
+{% for key,label in methods.items() %}
+<td><div class="rounds">
+{% for n in rounds %}
+{% set id = n|string ~ '/' ~ key ~ '/' ~ cid %}
+{% set item = records[id] %}
+<button class="cell {{ item.category }}" type="button" data-record="{{ id }}" data-outcome="{{ item.category }}" aria-pressed="false"
+aria-label="{{ cid }} {{ label }} 第 {{ n }} 轮 {{ legend[item.category] }}" title="{{ cid }} · {{ label }} · 第 {{ n }} 轮 · {{ legend[item.category] }}">{{ n }}</button>
+{% endfor %}
+</div></td>
+{% endfor %}</tr>
+{% endfor %}
+</tbody></table>
+<p id="empty" hidden>没有符合条件的记录。<button type="button" id="clear">清除筛选</button></p>
+</section>
+<aside id="detail" aria-live="polite">
+<h2>本次记录</h2>
+<div class="detail-top"><b id="record-label"></b><span id="tag"></span></div>
+<h3 id="question"></h3>
+<p id="explain"></p>
+<div id="decision"></div>
+<dl id="details"></dl>
+<p id="refs"></p>
+<a id="view" href="/">查看题内证据 ↗</a>
+<a id="back" href="#matrix">返回对照表 ↑</a>
+<p class="fine">自动检查只核对可计算的字段与引用。待审回答尚无人工结论，重复运行不会增加独立题数。</p>
+{% if selected %}
+<h3>可回看的原文</h3>
+<div class="examples">{% for id,item in selected.items() %}
+<button type="button" data-preview="{{ id }}">{{ id.split('/')[-1] }} · {{ methods[item.method] }} · 第 {{ item.repeat }} 轮</button>
+{% endfor %}</div>
+{% endif %}
+</aside>
+</div>
+<noscript>请启用浏览器脚本以查看每次评测的详情。</noscript>
+</main>
+<footer class="wrap">批次 SHA-256 &nbsp; <code>{{ digest }}</code></footer>
+<script id="data" type="application/json">{{ {"scores":records,"questions":questions,"methods":methods,"legend":legend,"decisions":decisions}|tojson }}</script>
+</body>
+</html>

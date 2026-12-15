@@ -108,6 +108,7 @@ aside{border:0;padding:0}
 .nav{min-height:55px}
 nav{gap:10px}
 nav .online{display:none}
+nav a[href="/docs"]{display:none}
 .brand{font-size:17px;gap:4px}
 .brand img{margin-right:2px}
 .filters{display:grid;grid-template-columns:1fr 1.8fr;gap:10px;margin:14px 0}
@@ -131,3 +132,4 @@ table{font-size:12px}
 td:first-child{min-width:105px}
 h2{font-size:15px}
 }
+@media(max-width:370px){nav a[href^="https://github.com"]{display:none}}

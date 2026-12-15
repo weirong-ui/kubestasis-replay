@@ -18,6 +18,7 @@ from .facts import describe
 from .ingest import digest, get_case, import_cases, read
 from .provenance import initial_refs
 from .runners import METHODS, Config, attempt, prepare
+from .studies import CASE_LABELS, LEGEND, METHOD_NAMES, PUBLISHED, published_study
 from .views import CASES, RUNS, evidence_index, link, ns, rows, window
 
 WEB = Path(__file__).parent / "web"
@@ -111,6 +112,11 @@ def create_app(config=None, db=LOCAL / "views.sqlite", archive=None):
     if archive and config.model:
         raise ValueError("use --attempts for offline playback or --model for live inference")
     preview, past = load_archive(archive) if archive else (config, {})
+    published = {
+        name: label
+        for name, (label, folder) in PUBLISHED.items()
+        if not archive and not config.model and (folder / "metadata.json").is_file()
+    }
     import_cases(db)
     app = FastAPI(title="KubeStasis Replay", version="0.2.0")
     app.mount("/static", StaticFiles(directory=WEB), name="assets")
@@ -124,11 +130,49 @@ def create_app(config=None, db=LOCAL / "views.sqlite", archive=None):
             raise HTTPException(404, "unknown case")
         return get_case(cid, db)
 
+    def study_data(name):
+        if name not in published:
+            raise HTTPException(404, "unknown study")
+        return published_study(PUBLISHED[name][1])
+
+    @app.get("/study")
+    def study_page(request: Request, study: str = "dev", record: str = ""):
+        data = study_data(study)
+        if record and record not in data["records"]:
+            raise HTTPException(404, "unknown study record")
+        return TEMPLATES.TemplateResponse(
+            request=request,
+            name="study.html",
+            context={
+                **data,
+                "study": study,
+                "studies": published,
+                "legend": LEGEND,
+                "methods": METHOD_NAMES,
+                "titles": CASE_LABELS,
+                "current": record or next(iter(data["selected"]), next(iter(data["records"]))),
+                "decisions": {
+                    cid: go["results"][cid] for cid in data["questions"] if cid.startswith("P")
+                },
+            },
+        )
+
     @app.get("/")
-    def index(request: Request, case: str = "D01", attempt: str = ""):
+    def index(request: Request, case: str = "D01", attempt: str = "", study: str = ""):
         view = lookup(case)
         records = trace(view)
         choices = past.get(case, {})
+        plan = preview
+        if study:
+            data = study_data(study)
+            plan = data["config"]
+            choices = {
+                k.rsplit("/", 1)[0]: v
+                for k, v in data["selected"].items()
+                if k.endswith("/" + case)
+            }
+            if not choices:
+                raise HTTPException(404, "no published example for this case")
         if attempt and attempt not in choices:
             raise HTTPException(404, "unknown attempt for this case")
         selected = attempt or next(iter(choices), "")
@@ -154,10 +198,12 @@ def create_app(config=None, db=LOCAL / "views.sqlite", archive=None):
                 "chart": chart(records),
                 "base": BASE[:7],
                 "model": config.model,
-                "coverage": coverage(view, preview) if records else [],
-                "ranker": "BM25" if preview.ranker == "bm25" else "词项重合",
-                "archive": bool(archive),
-                "archive_model": preview.model,
+                "coverage": coverage(view, plan) if records else [],
+                "ranker": "BM25" if plan.ranker == "bm25" else "词项重合",
+                "archive": bool(archive or study),
+                "archive_model": plan.model,
+                "studies": published,
+                "study": study,
                 "choices": choices,
                 "saved": saved,
                 "selected": selected,
