@@ -120,6 +120,19 @@ def audit_record(item, view, show_messages=False):
     report = {"id": key, "verification": status, "recorded_status": item["status"]}
     if status in INCOMPLETE:
         return report
+    report.update(
+        answer=item.get("answer"),
+        cited=citations(item, view),
+        calls=item["calls"],
+        observed_refs=item["observed_refs"],
+    )
+    if show_messages:
+        report["messages"] = transcript
+    return report
+
+
+def citations(item, view):
+    """Classify each distinct citation string after replaying a trace."""
     index = evidence_index(view) | item["queries"]
     observed = {r: index[r] for r in item["observed_refs"]}
     cited = {}
@@ -139,12 +152,7 @@ def audit_record(item, view, show_messages=False):
                         else "unknown",
                         "evidence": data,
                     }
-    report.update(
-        answer=answer, cited=cited, calls=item["calls"], observed_refs=item["observed_refs"]
-    )
-    if show_messages:
-        report["messages"] = transcript
-    return report
+    return cited
 
 
 def load_archive(path):

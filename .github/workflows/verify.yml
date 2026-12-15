@@ -25,6 +25,7 @@ jobs:
       - run: python -m pytest -q
       - run: python -m replay batch --out .local/preflight.jsonl
       - run: python -m replay grade .local/preflight.jsonl
+      - run: python -m replay check-report .local/report
   engine:
     runs-on: ubuntu-latest
     timeout-minutes: 20

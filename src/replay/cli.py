@@ -24,6 +24,20 @@ def verify(root):
 
 
 def execute(a):
+    if a.command == "compare-fields":
+        from .comparison import compare_fields
+
+        markdown = compare_fields(a.original, a.constrained)
+        if a.out:
+            a.out.parent.mkdir(parents=True, exist_ok=True)
+            a.out.write_text(markdown, "utf-8", newline="\n")
+            return {"output": str(a.out)}
+        print(markdown, end="")
+        return None
+    if a.command == "check-report":
+        from .report_check import check_report
+
+        return check_report(a.folder)
     if a.command == "audit":
         from .audit import inspect_attempt
 
@@ -103,6 +117,12 @@ def main():
     parser = argparse.ArgumentParser(prog="replay")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("import", help="verify and import the development cases into SQLite")
+    public = sub.add_parser("check-report", help="verify a published scorecard offline")
+    public.add_argument("folder", type=Path)
+    compare = sub.add_parser("compare-fields", help="compare two graded policy citation settings")
+    compare.add_argument("original", type=Path)
+    compare.add_argument("constrained", type=Path)
+    compare.add_argument("--out", type=Path)
     show = sub.add_parser("show")
     show.add_argument("case", choices=CASES)
     show.add_argument("--raw", action="store_true")

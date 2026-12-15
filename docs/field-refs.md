@@ -22,4 +22,7 @@
 ```bash
 python -m replay batch --model MODEL_ID --endpoint http://127.0.0.1:18471/v1/chat/completions --timeout 600 --ranker bm25 --structured --model-sha256 MODEL_SHA256 --backend BACKEND_VERSION --repeat 3 --suite policy --field-refs --out .local/policy.jsonl
 python -m replay grade .local/policy.jsonl --out .local/policy
+python -m replay compare-fields .local/study .local/policy --out .local/comparison.md
 ```
+
+最后一条命令读取两份已评分的报告目录。主批次和补充批次应使用相同轮数且尚未导入人工判断。程序先独立核对两份公开得分表，检查模型配置和每一对首轮消息摘要，再按题号输出变化。省略 `--out` 可直接在终端查看。
