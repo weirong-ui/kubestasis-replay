@@ -35,6 +35,7 @@ def test_resume_retains_failed_attempts_without_reissuing_requests(tmp_path, cas
     assert len(calls) == 61 and calls[0] == ("P04", "tools")
     assert old.read_bytes() == prefix and path.read_bytes().startswith(prefix)
     assert grade(path, tmp_path / "report") == {"timeout": 162}
+    assert "2/tools/P04 | timeout" in (tmp_path / "report/report.md").read_text("utf-8")
     assert old.read_bytes() == prefix
     with pytest.raises(FileExistsError):
         batch(old, cases.values(), cfg, 3, old)

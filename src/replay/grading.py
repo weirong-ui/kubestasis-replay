@@ -295,6 +295,31 @@ def grade(path, out, reviews=None):
             lines.append(mdrow([method, n, *table([r for r in group if r["repeat"] == n])]))
         if len(rounds) > 1:
             lines.append(mdrow([method, "汇总", *table(group)]))
+    if interrupted := [r for r in records if r["status"] in INTERRUPTED]:
+        lines.extend(
+            [
+                "",
+                "## 中断记录",
+                "",
+                "保留中断前的用量。总耗时包含等待和可能的系统挂起，不能直接当作模型推理时间。零用量表示没有可用计数。",
+                "",
+                "| 记录 | 状态 | 经过秒数 | 输入 tokens | 输出 tokens | 已收到用量的轮数 |",
+                "| --- | --- | --- | --- | --- | --- |",
+            ]
+        )
+        for r in interrupted:
+            lines.append(
+                mdrow(
+                    [
+                        r["id"],
+                        r["status"],
+                        round(r["latency_ms"] / 1000, 3),
+                        r["input_tokens"],
+                        r["output_tokens"],
+                        r["turns"],
+                    ]
+                )
+            )
     indexed = {(r["repeat"], r["case"], r["method"]): r for r in records}
     lines.extend(
         [

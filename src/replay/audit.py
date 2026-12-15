@@ -1,6 +1,9 @@
 """Offline verification of prompts and tool delivery from the frozen views and local response log."""
 
 import json
+import math
+
+import httpx
 
 from .ingest import KIT, digest, load_cases
 from .provenance import PROTOCOL, compact
@@ -17,33 +20,67 @@ INTERRUPTED = {
 INCOMPLETE = INTERRUPTED | {"untraceable", "trace_mismatch", "unrun"}
 
 
+def _rebuild(item, view, transcript, *, failed_before_receive=False):
+    cfg = Config(**item["config"])
+    turns = iter(item["turns"])
+    status = item["status"]
+    # Offline computation must not time out because of a busy grading host.
+    elapsed = 0
+
+    def replay_turn(cfg, messages, remaining, timeout):
+        nonlocal elapsed
+        turn = next(turns, None)
+        if turn is None:
+            # Reproduce the failure boundary, never synthesize an answer or usage.
+            if status == "timeout":
+                raise TimeoutError
+            if status == "model_error":
+                raise httpx.RequestError("recorded transport failure")
+            if status == "invalid_usage":
+                return {"usage": {"prompt_tokens": None, "completion_tokens": None}}
+            if status == "invalid_response":
+                if failed_before_receive:
+                    raise ValueError("response could not be decoded")
+                return {}
+            raise StopIteration
+        response = {
+            "usage": {"prompt_tokens": turn["input"], "completion_tokens": turn["output"]},
+            "model": turn["model"],
+        }
+        if "content" in turn:
+            response["choices"] = [{"message": {"content": turn["content"]}}]
+            if transcript is not None:
+                transcript[:] = list(messages)
+                transcript.append({"role": "assistant", "content": turn["content"]})
+        elif status == "timeout" and item["latency_ms"] >= 1000 * cfg.timeout:
+            # The server returned usage after the deadline. No content was accepted.
+            elapsed = cfg.timeout + 1
+        return response
+
+    return attempt(view, item["method"], cfg, replay_turn, clock=lambda: elapsed)
+
+
 def verify_attempt(item, view, transcript=None):
     if (
         item.get("protocol") != PROTOCOL
         or not {"observed_refs", "initial_refs", "queries", "turns", "calls"} <= item.keys()
     ):
         return "untraceable"
-    if item.get("status") in INTERRUPTED:
-        # These failed transports or interrupted turns never earn credit.
-        return item["status"]
     try:
-        turns = iter(item["turns"])
-
-        def replay_turn(cfg, messages, remaining, timeout):
-            turn = next(turns)
-            if transcript is not None:
-                transcript[:] = list(messages)
-                transcript.append({"role": "assistant", "content": turn["content"]})
-            return {
-                "choices": [{"message": {"content": turn["content"]}}],
-                "usage": {"prompt_tokens": turn["input"], "completion_tokens": turn["output"]},
-                "model": turn["model"],
-            }
-
-        cfg = Config(**item["config"])
-        rebuilt = attempt(view, item["method"], cfg, replay_turn)
-        if not item["turns"] and item.get("status") != "not_configured":
+        latency = item["latency_ms"]
+        if (
+            type(latency) not in (int, float)
+            or not math.isfinite(latency)
+            or latency < 0
+            or not isinstance(item["turns"], list)
+            or (item["status"] in INTERRUPTED and "answer" in item)
+        ):
             return "trace_mismatch"
+        rebuilt = _rebuild(item, view, transcript)
+        if item["status"] == "invalid_response" and (
+            rebuilt["observed_refs"] != item["observed_refs"] or rebuilt["calls"] != item["calls"]
+        ):
+            rebuilt = _rebuild(item, view, transcript, failed_before_receive=True)
         for key in (
             "case",
             "prompt_sha256",
@@ -58,12 +95,14 @@ def verify_attempt(item, view, transcript=None):
             "output_tokens",
             "cost_usd",
         ):
-            if compact(item.get(key)) != compact(rebuilt.get(key)):
+            if (key in item) != (key in rebuilt) or compact(item.get(key)) != compact(
+                rebuilt.get(key)
+            ):
                 return "trace_mismatch"
         if rebuilt["status"] != item["status"]:
             return "trace_mismatch"
         return "unrun" if rebuilt["status"] == "not_configured" else rebuilt["status"]
-    except (TypeError, ValueError, KeyError, StopIteration, AttributeError):
+    except (TypeError, ValueError, KeyError, StopIteration, AttributeError, OverflowError):
         return "trace_mismatch"
 
 

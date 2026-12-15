@@ -206,7 +206,7 @@ def request(cfg, messages, remaining, timeout):
         return response.json()
 
 
-def attempt(raw, method, cfg, ask=request):
+def attempt(raw, method, cfg, ask=request, *, clock=time.monotonic):
     view = project(raw)
     messages, removed = prepare(view, method, cfg.max_input, cfg.ranker)
     settings = asdict(cfg)
@@ -229,13 +229,13 @@ def attempt(raw, method, cfg, ask=request):
     }
     observed = set()
     pending = initial_refs(messages)
-    started = time.monotonic()
+    started = clock()
 
     def run():
         if not cfg.model:
             return "not_configured"
         while True:
-            elapsed = time.monotonic() - started
+            elapsed = clock() - started
             remaining = cfg.max_output - result["output_tokens"]
             if size(messages) + result["input_tokens"] > cfg.max_input or remaining <= 0:
                 return "budget"
@@ -272,7 +272,7 @@ def attempt(raw, method, cfg, ask=request):
                     "refs": sorted(pending),
                 }
             )
-            if time.monotonic() - started > cfg.timeout:
+            if clock() - started > cfg.timeout:
                 return "timeout"
             if result["input_tokens"] > cfg.max_input or out > remaining:
                 return "budget"
@@ -356,7 +356,7 @@ def attempt(raw, method, cfg, ask=request):
         result["status"] = "model_error"
     except (KeyError, ValueError, IndexError, TypeError, OverflowError):
         result["status"] = "invalid_response"
-    result["latency_ms"] = round(1000 * (time.monotonic() - started), 2)
+    result["latency_ms"] = round(1000 * (clock() - started), 2)
     if result["turns"] and cfg.input_usd is not None:
         result["cost_usd"] = (
             result["input_tokens"] * cfg.input_usd + result["output_tokens"] * cfg.output_usd

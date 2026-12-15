@@ -97,11 +97,8 @@ def test_archive_handles_unrun_and_incomplete(tmp_path, cases):
     item = example(cases["D01"])
     path = tmp_path / "batch.jsonl"
     save(path, dict(item, status="timeout"))
-    _, past = load_archive(path)
-    saved = past["D01"]["1/tools"]
-    assert saved["status"] == "timeout" and "observed" not in saved
-    assert saved["diagnostics"]["turns"] == item["turns"]
-    assert saved["diagnostics"]["calls"] == item["calls"]
+    with pytest.raises(ValueError, match="trace_mismatch"):
+        load_archive(path)
     item = attempt(cases["D01"], "tools", Config())
     save(path, dict(item, repeat=1, manifest=digest(KIT / "manifest.json")))
     _, past = load_archive(path)
@@ -125,6 +122,11 @@ def test_interrupted_archive_keeps_partial_output_unverified(tmp_path, cases):
     assert item["status"] == "timeout" and not item["calls"][0]["delivered"]
     path = tmp_path / "interrupted.jsonl"
     save(path, dict(item, repeat=1, manifest=digest(KIT / "manifest.json")))
+    _, past = load_archive(path)
+    saved = past["D01"]["1/tools"]
+    assert saved["status"] == "timeout" and "observed" not in saved
+    assert saved["diagnostics"]["turns"] == item["turns"]
+    assert saved["diagnostics"]["calls"] == item["calls"]
     app = create_app(db=tmp_path / "archive.sqlite", archive=path)
 
     async def check():
