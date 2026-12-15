@@ -87,3 +87,85 @@ def test_claim_disagreement_and_incomplete_flags(tmp_path):
     (tmp_path / "A" / "review.json").write_text(json.dumps({"alpha": row}), "utf-8")
     with pytest.raises(ValueError, match="claim support"):
         reconcile(path, tmp_path)
+
+
+def test_group_only_matching_exchanges_and_expand_resolved_decisions(cases, tmp_path):
+    path = tmp_path / "local.jsonl"
+    folder = tmp_path / "review"
+    answer = {
+        "case": "D02",
+        "verdict": "insufficient",
+        "claims": [{"text": "Unknown", "refs": ["nodes:299"]}],
+        "limits": [],
+        "missing": ["metrics"],
+    }
+    records = []
+    for n, method in [(1, "direct"), (2, "direct"), (3, "direct"), (1, "retrieval")]:
+        content = json.dumps(answer) + (" " if n == 3 else "")
+
+        def ask(*args, content=content):
+            return {
+                "choices": [{"message": {"content": content}}],
+                "usage": {"prompt_tokens": 99, "completion_tokens": 22},
+            }
+
+        item = attempt(cases["D02"], method, Config("local"), ask)
+        assert item["status"] == "ok"
+        records.append(dict(item, repeat=n, manifest=digest(KIT / "manifest.json")))
+    path.write_text("\n".join(map(json.dumps, records)), "utf-8")
+    assert create_packets(path, tmp_path / "all")["per_reviewer"] == 4
+    stats = create_packets(path, folder, group_identical=True)
+    assert stats["per_reviewer"] == 3 and stats["eligible_attempts"] == 4
+    private_path = folder / "coordinator.json"
+    private = json.loads(private_path.read_text("utf-8"))
+    assert private["groups"] == {
+        "1/direct/D02": ["1/direct/D02", "2/direct/D02"],
+        "3/direct/D02": ["3/direct/D02"],
+        "1/retrieval/D02": ["1/retrieval/D02"],
+    }
+    for name, mapping in private["assignments"].items():
+        reviews = {}
+        for key, rep in mapping.items():
+            yes = rep == "3/direct/D02" or (name == "A" and rep == "1/direct/D02")
+            reviews[key] = {"pass": yes, "supported": int(yes), "claim_support": [yes]}
+        (folder / name / "review.json").write_text(json.dumps(reviews), "utf-8")
+    assert reconcile(path, folder) == {"disputed": 1, "pending": 1, "resolved": 2}
+    before = json.loads((folder / "agreement.json").read_text("utf-8"))
+    assert before["pass"] == before["claim_support"]
+    assert before["pass"] == {
+        "total": 3,
+        "both_yes": 1,
+        "both_no": 1,
+        "a_yes_b_no": 1,
+        "a_no_b_yes": 0,
+        "agreement": 2 / 3,
+        "cohen_kappa": 0.4,
+    }
+    partial = read_decisions(path, folder / "resolved.json")
+    assert set(partial) == {"3/direct/D02", "1/retrieval/D02"}
+    final = tmp_path / "final.json"
+    final.write_text(
+        json.dumps({"1/direct/D02": {"pass": False, "supported": 0, "note": "missing data"}}),
+        "utf-8",
+    )
+    assert reconcile(path, folder, final)["resolved"] == 3
+    assert json.loads((folder / "agreement.json").read_text("utf-8")) == before
+    decisions = read_decisions(path, folder / "resolved.json")
+    assert len(decisions) == 4
+    assert decisions["1/direct/D02"] == decisions["2/direct/D02"] == {"pass": False, "supported": 0}
+    assert decisions["3/direct/D02"]["pass"]
+    private["groups"]["1/direct/D02"].append("1/retrieval/D02")
+    private_path.write_text(json.dumps(private), "utf-8")
+    with pytest.raises(ValueError, match="incorrect review groups"):
+        reconcile(path, folder, final)
+
+
+def test_degenerate_agreement():
+    from replay.review import _agreement
+
+    assert _agreement([])["cohen_kappa"] is None
+    assert _agreement([])["agreement"] is None
+    constant = _agreement([(False, False)] * 3)
+    assert constant["agreement"] == 1
+    assert constant["cohen_kappa"] is None
+    assert _agreement([(True, False), (False, True)])["cohen_kappa"] == -1

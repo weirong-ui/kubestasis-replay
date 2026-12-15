@@ -51,7 +51,9 @@ def execute(a):
 
         if a.merge:
             return reconcile(a.path, a.out, a.adjudications)
-        return create_packets(a.path, a.out)
+        if a.adjudications:
+            raise ValueError("--adjudications requires --merge")
+        return create_packets(a.path, a.out, group_identical=a.group_identical)
     if a.command == "import":
         return import_cases()
     if a.command == "trace":
@@ -175,7 +177,13 @@ def main():
     review = sub.add_parser("review", help="prepare or reconcile two blind review packets")
     review.add_argument("path", type=Path)
     review.add_argument("--out", type=Path, required=True)
-    review.add_argument("--merge", action="store_true")
+    mode = review.add_mutually_exclusive_group()
+    mode.add_argument("--merge", action="store_true")
+    mode.add_argument(
+        "--group-identical",
+        action="store_true",
+        help="review identical verified exchanges once and retain their attempt mapping",
+    )
     review.add_argument("--adjudications", type=Path)
     grade = sub.add_parser("grade")
     grade.add_argument("path", type=Path)
