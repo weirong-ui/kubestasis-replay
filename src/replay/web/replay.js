@@ -58,6 +58,19 @@ document.addEventListener('click', event => {
   focusRef(ref)
 })
 if (location.hash) focusRef(decodeURIComponent(location.hash.slice(1)))
+const radii = [...document.querySelectorAll('[data-radius]')]
+function changeWindow(radius) {
+  for (const option of radii) option.setAttribute('aria-pressed', String(+option.dataset.radius === radius))
+  for (const track of document.querySelectorAll('.trial')) {
+    const counts = JSON.parse(track.dataset.counts)[radius]
+    track.style.setProperty('--span', radius / 60 * 100 + '%')
+    track.querySelector('output').textContent = '命中 ' + counts.pairs + ' 次，去重后 ' + counts.events + ' 条失败'
+    for (const marker of track.querySelectorAll('[data-offset]')) {
+      marker.classList.toggle('hit', Math.abs(+marker.dataset.offset) <= radius)
+    }
+  }
+}
+for (const option of radii) option.onclick = () => changeWindow(+option.dataset.radius)
 const attempts = byId('attempt')
 if (attempts) attempts.onchange = () => {
   const url = new URL(location.href)

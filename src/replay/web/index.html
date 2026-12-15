@@ -42,6 +42,7 @@
 </svg>
 </section>
 {% endif %}
+{% if windows %}{% include "windows.html" %}{% endif %}
 <div class="bar">
 <h2>证据时间线 <small id="count">{{ records|length }} 行</small></h2>
 <select id="source" aria-label="筛选来源"><option value="">全部来源</option>{% for name in sources %}<option>{{ name }}</option>{% endfor %}</select>

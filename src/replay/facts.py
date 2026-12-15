@@ -7,6 +7,61 @@ from .tools import counter_delta, events_near, timeline
 from .views import CASES, ns, rows
 
 
+def drops(series):
+    return [b for a, b in itertools.pairwise(series) if int(b["replicas"]) < int(a["replicas"])]
+
+
+def event_windows(view):
+    """Recompute the clickable diagnostic from case rows, separate from the fixed question."""
+    if view["id"] not in ("D07", "D08"):
+        return []
+    results = []
+    data = list(rows(view))
+    for trial in CASES[view["id"]].split("/"):
+        down = drops([r for r in data if r["kind"] == trial + ".replicas"])
+        anchors = [r["ref"] for r in down]
+        failures = [r for r in data if r["kind"] == trial + ".failures"]
+        queries = {
+            radius: events_near(view, trial, anchors, radius) for radius in (10, 20, 30, 40, 60)
+        }
+        tracks = []
+        for anchor in down:
+            ref = anchor["ref"]
+            markers = [
+                {"ref": e["ref"], "offset": e["offset_s"][ref]}
+                for e in queries[60]["events"]
+                if ref in e["offset_s"]
+            ]
+            tracks.append({"ref": ref, "second": anchor["ts"], "markers": markers})
+        nearest = None
+        if failures and down:
+            offset, ref, second = min(
+                (
+                    (ns(e["time"]) - ns(a["time"]), e["ref"], a["ts"])
+                    for a in down
+                    for e in failures
+                ),
+                key=lambda t: abs(t[0]),
+            )
+            nearest = {"ref": ref, "second": second, "offset": offset / 1e9}
+        results.append(
+            {
+                "trial": trial,
+                "checked": len(failures),
+                "tracks": tracks,
+                "nearest": nearest,
+                "counts": {
+                    radius: {
+                        "events": q["count"],
+                        "pairs": sum(len(e["offset_s"]) for e in q["events"]),
+                    }
+                    for radius, q in queries.items()
+                },
+            }
+        )
+    return results
+
+
 def describe(view):
     cid = view["id"]
     run = CASES[cid]
@@ -103,9 +158,7 @@ def describe(view):
     elif run in ("P2", "P1/P3"):
         for trial in run.split("/"):
             series = [r for r in data if r["kind"] == trial + ".replicas"]
-            down = [
-                b for a, b in itertools.pairwise(series) if int(b["replicas"]) < int(a["replicas"])
-            ]
+            down = drops(series)
             anchors = [r["ref"] for r in down]
             events = events_near(view, trial, anchors)["events"]
             failures = [r for r in data if r["kind"] == trial + ".failures"]

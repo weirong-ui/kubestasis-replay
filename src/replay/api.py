@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from . import BASE, KIT, LOCAL
 from .audit import load_archive
-from .facts import describe
+from .facts import describe, event_windows
 from .ingest import digest, get_case, import_cases, read
 from .provenance import initial_refs
 from .runners import METHODS, Config, attempt, prepare
@@ -196,6 +196,7 @@ def create_app(config=None, db=LOCAL / "views.sqlite", archive=None):
                 "go": go["results"].get(case),
                 "records": records,
                 "chart": chart(records),
+                "windows": event_windows(view),
                 "base": BASE[:7],
                 "model": config.model,
                 "coverage": coverage(view, plan) if records else [],

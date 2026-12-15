@@ -1,0 +1,35 @@
+<section class="windows" aria-labelledby="windows-title">
+<div class="bar">
+<h2 id="windows-title">失败与下降采样的时间差</h2>
+<div role="group" aria-label="窗口半径">
+{% for radius in windows[0].counts %}
+<button data-radius="{{ radius }}" aria-pressed="{{ 'true' if radius==30 else 'false' }}">±{{ radius }} 秒</button>
+{% endfor %}
+</div>
+</div>
+<p>绿色为检查区间，圆点为前后 60 秒内的失败。点击下降时刻或事件可定位原始行。题目与评分固定使用 ±30 秒。</p>
+{% for item in windows %}
+<div class="trial" data-counts='{{ item.counts|tojson }}'>
+<div class="bar">
+<span><b>{{ item.trial }}</b> · 检查 {{ item.checked }} 条</span>
+<output>命中 {{ item.counts[30].pairs }} 次，去重后 {{ item.counts[30].events }} 条失败</output>
+</div>
+<div class="track"><span>下降时刻</span><div class="axis"><span>早 60 s</span><span>同时</span><span>晚 60 s</span></div></div>
+{% for row in item.tracks %}
+<div class="track">
+<a href="#{{ row.ref }}" data-ref="{{ row.ref }}">{{ row.second }} s</a>
+<div class="strip">
+{% for point in row.markers %}
+{% set label=point.ref ~ ' · ' ~ ('%+.3f'|format(point.offset)) ~ ' s' %}
+<a href="#{{ point.ref }}" class="marker{% if point.offset|abs <= 30 %} hit{% endif %}" data-ref="{{ point.ref }}"
+data-offset="{{ point.offset }}" style="left:{{ (point.offset + 60) / 1.2 }}%" aria-label="{{ label }}" title="{{ label }}"></a>
+{% endfor %}
+</div></div>
+{% endfor %}
+{% if item.nearest %}{% set near=item.nearest %}
+<p>最近的失败 <a data-ref="{{ near.ref }}" href="#{{ near.ref }}">{{ near.ref }}</a>
+{% if near.offset == 0 %}与 {{ near.second }} 秒下降点同时记录。{% else %}比 {{ near.second }} 秒下降点{{ '早' if near.offset < 0 else '晚' }} {{ '%.3f'|format(near.offset|abs) }} 秒。{% endif %}</p>
+{% endif %}
+</div>
+{% endfor %}
+</section>

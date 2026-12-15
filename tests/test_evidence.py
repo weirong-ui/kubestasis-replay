@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from replay.facts import describe
+from replay.facts import describe, event_windows
 from replay.grading import keys, verify_engine
 from replay.ingest import get_case, import_cases, read
 from replay.runners import METHODS, prepare, validate
@@ -103,3 +103,22 @@ def test_projections_before_tools_or_index(cases):
     assert call(cases["D02"], "timeline", {"case": "D01"})["status"] == "invalid_arguments"
     assert call(cases["P05"], "timeline", {})["status"] == "unavailable"
     assert call(cases["E05"], "evidence", {"ids": ["reason_code"]})["status"] == "unavailable"
+
+
+def test_window_explorer_respects_deduplication_and_fixed_question(cases):
+    view = cases["D07"]
+    before = describe(view)
+    (trial,) = event_windows(view)
+    assert trial["trial"] == "P2" and trial["checked"] == 22
+    assert trial["counts"][10] == {"events": 0, "pairs": 0}
+    assert trial["counts"][30] == {"events": 1, "pairs": 1}
+    assert trial["counts"][40] == {"events": 1, "pairs": 2}
+    assert trial["nearest"]["ref"] == "P2.failures:22"
+    assert trial["nearest"]["offset"] == pytest.approx(-18.013386)
+    assert [p["markers"][0]["ref"] for p in trial["tracks"]] == ["P2.failures:22"] * 2
+    assert describe(view) == before
+    assert event_windows(cases["D01"]) == []
+    a, b = event_windows(cases["D08"])
+    assert a["checked"] == 195 and b["checked"] == 226
+    assert all(t["counts"][60] == {"events": 0, "pairs": 0} for t in (a, b))
+    assert all(len(t["tracks"]) == 3 for t in (a, b))
