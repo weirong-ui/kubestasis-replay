@@ -1,15 +1,15 @@
 """Separate offline grader. The API and model workers never load this module."""
 
 import csv
-import json
 from collections import Counter
 from itertools import combinations
 from statistics import median
 
 from . import KIT
 from .audit import INTERRUPTED, verify_attempt
-from .ingest import digest, load_cases, read
+from .ingest import digest, read
 from .provenance import PROTOCOL, fingerprint
+from .records import read_batch
 from .review import decision, read_decisions
 from .runners import METHODS, validate
 
@@ -156,31 +156,15 @@ def table(rows):
 
 
 def grade(path, out, reviews=None):
-    views = {v["id"]: v for v in load_cases()}
+    log = read_batch(path, complete=True)
+    views, config, manifest, rounds = log.views, log.config, log.manifest, log.rounds
     answers = keys()
-    manual = read_decisions(path, reviews) if reviews else {}
+    manual = read_decisions(path, reviews, batch_sha256=log.sha256) if reviews else {}
+    if set(manual) - log.items.keys():
+        raise ValueError("invalid reviews")
     records = []
-    seen = set()
-    config = None
-    manifest = digest(KIT / "manifest.json")
-    for line in path.read_text("utf-8").splitlines():
-        item = json.loads(line)
-        if item.get("protocol") != PROTOCOL:
-            raise ValueError("untraceable: use the matching protocol to grade legacy records")
+    for key, item in log.items.items():
         cid = item["case"]
-        key = f"{item['repeat']}/{item['method']}/{cid}"
-        if (
-            cid not in views
-            or type(item["repeat"]) is not int
-            or key in seen
-            or item["method"] not in METHODS
-            or item["manifest"] != manifest
-        ):
-            raise ValueError("invalid batch " + key)
-        seen.add(key)
-        if config is not None and config != item["config"]:
-            raise ValueError("mixed configurations")
-        config = item["config"]
         review = None
         if key in manual:
             answer = item.get("answer")
@@ -228,13 +212,6 @@ def grade(path, out, reviews=None):
                 },
             }
         )
-    rounds = sorted({r["repeat"] for r in records})
-    if (
-        rounds not in ([1], [1, 2, 3])
-        or len(seen) != len(views) * len(rounds) * len(METHODS)
-        or set(manual) - seen
-    ):
-        raise ValueError("incomplete batch or invalid reviews")
     out.mkdir(exist_ok=True, parents=True)
     with (out / "scores.csv").open("w", encoding="utf-8-sig", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=list(records[0]))
@@ -278,11 +255,11 @@ def grade(path, out, reviews=None):
         "",
         f"清单 SHA-256 `{manifest}`",
         "",
-        f"批次 SHA-256 `{digest(path)}`",
+        f"批次 SHA-256 `{log.sha256}`",
         "",
         f"单题上限为输入 {config['max_input']}、输出 {config['max_output']} tokens、{config['timeout']:g} 秒。",
         "",
-        "18 道相关开发题。未配置的任务排除出分母。语义审核完成前不对方法排名。累计用量仅含已回传的计数。",
+        f"题组 {log.suite} 共 {len(views)} 道相关开发题。未配置的任务排除出分母。语义审核完成前不对方法排名。累计用量仅含已回传的计数。",
         "",
         "P 动作和目标只核对题号、动作和整数目标，分母包含全部已运行预测题。P 通过还要求格式、引用和判断正确。解释是否得到支持另需人工复核。",
         "",

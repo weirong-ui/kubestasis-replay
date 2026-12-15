@@ -14,6 +14,7 @@ from .tools import call
 from .views import ns, project, rows
 
 METHODS = ("direct", "retrieval", "tools")
+SUITES = {"dev": "DPE", "policy": "PE", "history": "D"}
 PROMPT = """你在复盘 Kubernetes 控制器。只依据本轮实际收到的数据，用中文输出单个 JSON 对象，不用 Markdown。
 格式 {"case":"本题编号","verdict":"answer 或 insufficient","claims":[{"text":"一个可核验事实","refs":["表名:行号"]}],"missing":[],"limits":[]}。
 只引用本轮收到的行号或字段。每条 claim 写一个事实，refs 填字符串数组。从 ref 列原样复制行标识，例如 ["samples:12","samples:15"]。只有连续可见的多行才可用 表名:首行-末行。策略题可引用 input.current、votes[0]、known.to 或 policy 等路径。
@@ -41,6 +42,13 @@ class Config:
     field_refs: bool = False
 
     def __post_init__(self):
+        if (
+            type(self.structured) is not bool
+            or any(type(n) is not int for n in (self.max_input, self.max_output))
+            or type(self.timeout) not in (int, float)
+            or not all(isinstance(s, str) for s in (self.model, self.backend, self.model_sha256))
+        ):
+            raise ValueError("invalid model configuration")
         if type(self.field_refs) is not bool or (self.field_refs and not self.structured):
             raise ValueError("field references require --structured")
         if self.ranker not in ("overlap", "bm25"):
@@ -68,7 +76,7 @@ class Config:
             raise ValueError("invalid budget")
         prices = (self.input_usd, self.output_usd)
         if any(v is not None for v in prices) and not all(
-            v is not None and 0 <= v < 1e6 for v in prices
+            type(v) in (float, int) and 0 <= v < 1e6 for v in prices
         ):
             raise ValueError("supply both USD prices per million tokens")
 
@@ -364,8 +372,9 @@ def attempt(raw, method, cfg, ask=request, *, clock=time.monotonic):
     return result
 
 
-def _check_prefix(data, jobs, cfg, manifest):
+def _check_prefix(data, jobs, cfg, manifest, suite, repeats):
     from .audit import verify_attempt
+    from .records import decode_line
 
     lines = data.splitlines()
     if not lines or len(lines) >= len(jobs):
@@ -373,10 +382,14 @@ def _check_prefix(data, jobs, cfg, manifest):
     expected = asdict(cfg)
     expected.pop("endpoint")
     for i, line in enumerate(lines):
-        item = json.loads(line)
+        item = decode_line(line)
         n, method, view = jobs[i]
+        if i == 0:
+            plan = {k: item[k] for k in ("suite", "planned_repeats") if k in item}
         if (
-            not isinstance(item, dict)
+            item.get("suite", "dev") != suite
+            or item.get("planned_repeats", repeats) != repeats
+            or {k: item[k] for k in ("suite", "planned_repeats") if k in item} != plan
             or type(item.get("repeat")) is not int
             or item["repeat"] != n
             or item.get("method") != method
@@ -395,22 +408,25 @@ def _check_prefix(data, jobs, cfg, manifest):
             "trace_mismatch",
         ):
             raise ValueError(f"unverifiable resume entry at line {i + 1}")
-    return len(lines), expected
+    return len(lines), expected, plan
 
 
-def batch(dest, views, cfg, repeats=1, resume_from=None):
+def batch(dest, views, cfg, repeats=1, resume_from=None, suite="dev"):
     from .ingest import KIT, digest
 
-    if repeats not in (1, 3):
+    if type(repeats) is not int or repeats not in (1, 3):
         raise ValueError("choose 1 or 3 repeats")
+    if suite not in SUITES:
+        raise ValueError("unknown suite")
     manifest = digest(KIT / "manifest.json")
-    cases = list(views)
+    cases = [v for v in views if v["id"][0] in SUITES[suite]]
     jobs = [(n, m, v) for n in range(1, repeats + 1) for m in METHODS for v in cases]
     data = b""
     start, settings = 0, None
+    plan = {"suite": suite, "planned_repeats": repeats}
     if resume_from is not None:
         data = resume_from.read_bytes()
-        start, settings = _check_prefix(data, jobs, cfg, manifest)
+        start, settings, plan = _check_prefix(data, jobs, cfg, manifest, suite, repeats)
     dest.parent.mkdir(parents=True, exist_ok=True)
     with dest.open("xb") as f:
         if data:
@@ -422,7 +438,7 @@ def batch(dest, views, cfg, repeats=1, resume_from=None):
             item = attempt(view, method, cfg)
             if settings is not None:
                 item["config"] = settings
-            item.update(repeat=n, manifest=manifest)
+            item.update(repeat=n, manifest=manifest, **plan)
             f.write(compact(item).encode("utf-8") + b"\n")
             f.flush()
     return {"records": len(jobs), "resumed": start}

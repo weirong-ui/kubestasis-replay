@@ -7,26 +7,17 @@ from pathlib import Path
 from jinja2 import Environment, FileSystemLoader
 
 from .audit import verify_attempt
-from .ingest import KIT, digest, load_cases, read
+from .ingest import digest, read
 from .provenance import compact
+from .records import read_batch
 from .views import evidence_index, resolve
 
 
 def create_packets(path: Path, out: Path):
-    views = {v["id"]: v for v in load_cases()}
-    manifest = digest(KIT / "manifest.json")
+    log = read_batch(path)
     entries = {}
-    seen = set()
-    for line in path.read_text("utf-8").splitlines():
-        item = json.loads(line)
-        cid = item["case"]
-        key = f"{item['repeat']}/{item['method']}/{cid}"
-        if item.get("manifest") != manifest:
-            raise ValueError("manifest mismatch")
-        if key in seen:
-            raise ValueError("duplicate answers")
-        seen.add(key)
-        view = views[cid]
+    for key, item in log.items.items():
+        view = log.views[item["case"]]
         status = verify_attempt(item, view)
         if status in ("trace_mismatch", "untraceable"):
             raise ValueError("unverifiable batch")
@@ -51,7 +42,7 @@ def create_packets(path: Path, out: Path):
         raise ValueError("no reviewable answers")
     out.mkdir(parents=True, exist_ok=False)
     private = {
-        "batch_sha256": digest(path),
+        "batch_sha256": log.sha256,
         "assignments": {},
         "claims": {k: len(v["answer"]["claims"]) for k, v in entries.items()},
     }
@@ -97,9 +88,9 @@ def decision(row, count):
     return {"pass": row["pass"], "supported": row["supported"]}
 
 
-def read_decisions(path, reviews):
+def read_decisions(path, reviews, *, batch_sha256=None):
     data = read(reviews)
-    if not isinstance(data, dict) or data.get("batch_sha256") != digest(path):
+    if not isinstance(data, dict) or data.get("batch_sha256") != (batch_sha256 or digest(path)):
         raise ValueError("review batch mismatch")
     decisions = data.get("decisions")
     if not isinstance(decisions, dict):

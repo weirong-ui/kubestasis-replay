@@ -8,7 +8,7 @@ from . import BASE, LOCAL
 from .engine import inspect_trace, replay, snapshot
 from .facts import describe
 from .ingest import get_case, import_cases, load_cases, read, verify_sources
-from .runners import Config, batch
+from .runners import SUITES, Config, batch
 from .views import CASES
 
 
@@ -63,7 +63,7 @@ def execute(a):
             structured=a.structured,
             field_refs=a.field_refs,
         )
-        stats = batch(a.out, load_cases(), cfg, a.repeat, a.resume_from)
+        stats = batch(a.out, load_cases(), cfg, a.repeat, a.resume_from, a.suite)
         return {
             "output": str(a.out),
             **stats,
@@ -134,6 +134,7 @@ def main():
     run.add_argument("--input-usd", type=float)
     run.add_argument("--output-usd", type=float)
     run.add_argument("--repeat", type=int, choices=(1, 3), default=1)
+    run.add_argument("--suite", choices=SUITES, default="dev", help="run all cases, P/E, or D")
     run.add_argument(
         "--resume-from",
         type=Path,

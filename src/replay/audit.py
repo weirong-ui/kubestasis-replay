@@ -1,13 +1,12 @@
 """Offline verification of prompts and tool delivery from the frozen views and local response log."""
 
-import json
 import math
 
 import httpx
 
-from .ingest import KIT, digest, load_cases
 from .provenance import PROTOCOL, compact
-from .runners import METHODS, Config, attempt
+from .records import read_batch
+from .runners import Config, attempt
 from .views import evidence_index, resolve
 
 INTERRUPTED = {
@@ -107,20 +106,11 @@ def verify_attempt(item, view, transcript=None):
 
 
 def inspect_attempt(path, key, show_messages=False):
-    entries = []
-    with path.open(encoding="utf-8") as file:
-        for line in file:
-            item = json.loads(line)
-            if f"{item['repeat']}/{item['method']}/{item['case']}" == key:
-                entries.append(item)
-    if len(entries) != 1:
+    log = read_batch(path)
+    if key not in log.items:
         raise ValueError("expected exactly one matching attempt")
-    item = entries[0]
-    if item.get("manifest") != digest(KIT / "manifest.json"):
-        raise ValueError("manifest mismatch")
-    views = {v["id"]: v for v in load_cases()}
-    view = views[item["case"]]
-    return audit_record(item, view, show_messages)
+    item = log.items[key]
+    return audit_record(item, log.views[item["case"]], show_messages)
 
 
 def audit_record(item, view, show_messages=False):
@@ -159,52 +149,33 @@ def audit_record(item, view, show_messages=False):
 
 def load_archive(path):
     """Verify a snapshot of an explicitly selected log for the local case viewer."""
-    manifest = digest(KIT / "manifest.json")
-    views = {v["id"]: v for v in load_cases()}
+    log = read_batch(path)
     records = {}
-    config = None
-    with path.open(encoding="utf-8") as f:
-        for line in f:
-            item = json.loads(line)
-            cid, method, n = item["case"], item["method"], item["repeat"]
-            if (
-                item.get("manifest") != manifest
-                or cid not in views
-                or method not in METHODS
-                or type(n) is not int
-                or n not in range(1, 4)
-            ):
-                raise ValueError("invalid archive entry")
-            if config is not None and config != item["config"]:
-                raise ValueError("mixed configurations")
-            config = item["config"]
-            current = records.setdefault(cid, {})
-            key = f"{n}/{method}"
-            if key in current:
-                raise ValueError("duplicate archive entry")
-            report = audit_record(item, views[cid])
-            status = report["verification"]
-            if status in ("untraceable", "trace_mismatch"):
-                raise ValueError(f"{report['id']}: {status}")
-            current[key] = record = {"status": status, "method": method, "repeat": n}
-            if status in INCOMPLETE:
-                if status in INTERRUPTED:
-                    record["diagnostics"] = {
-                        k: item.get(k)
-                        for k in ("latency_ms", "input_tokens", "output_tokens", "calls", "turns")
-                    }
-                continue
-            record.update(
-                latency_ms=item["latency_ms"],
-                input_tokens=item["input_tokens"],
-                output_tokens=item["output_tokens"],
-                calls=item["calls"],
-                queries=item["queries"],
-                observed=item["observed_refs"],
-                answer=report.get("answer"),
-                response=item["turns"][-1]["content"],
-                citations={k: v["status"] for k, v in report["cited"].items()},
-            )
-    if not records:
-        raise ValueError("empty archive")
-    return Config(**config), records
+    for item in log.items.values():
+        cid, method, n = item["case"], item["method"], item["repeat"]
+        current = records.setdefault(cid, {})
+        key = f"{n}/{method}"
+        report = audit_record(item, log.views[cid])
+        status = report["verification"]
+        if status in ("untraceable", "trace_mismatch"):
+            raise ValueError(f"{report['id']}: {status}")
+        current[key] = record = {"status": status, "method": method, "repeat": n}
+        if status in INCOMPLETE:
+            if status in INTERRUPTED:
+                record["diagnostics"] = {
+                    k: item.get(k)
+                    for k in ("latency_ms", "input_tokens", "output_tokens", "calls", "turns")
+                }
+            continue
+        record.update(
+            latency_ms=item["latency_ms"],
+            input_tokens=item["input_tokens"],
+            output_tokens=item["output_tokens"],
+            calls=item["calls"],
+            queries=item["queries"],
+            observed=item["observed_refs"],
+            answer=report.get("answer"),
+            response=item["turns"][-1]["content"],
+            citations={k: v["status"] for k, v in report["cited"].items()},
+        )
+    return Config(**log.config), records
