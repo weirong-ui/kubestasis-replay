@@ -91,7 +91,7 @@ def snapshot(key, e, at=None):
     )
 
 
-def replay(root, batch):
+def pinned_checkout(root):
     root = Path(root).resolve()
 
     def git(*args):
@@ -99,6 +99,11 @@ def replay(root, batch):
 
     if git("rev-parse", "HEAD") != BASE or git("status", "--porcelain"):
         raise ValueError("Need a clean upstream checkout at " + BASE)
+    return root
+
+
+def replay(root, batch):
+    root = pinned_checkout(root)
     if len({r["id"] for r in batch}) != len(batch):
         raise ValueError("duplicate replay IDs")
     extra = root / "internal/scaler/offline_batch_test.go"
@@ -135,6 +140,19 @@ def replay(root, batch):
         return results
 
 
+def _unique_fields(pairs):
+    fields = {}
+    for name, value in pairs:
+        if name in fields:
+            raise ValueError(f"duplicate JSON field: {name}")
+        fields[name] = value
+    return fields
+
+
+def _invalid_constant(value):
+    raise ValueError(f"invalid JSON constant: {value}")
+
+
 def inspect_trace(path, root=None):
     """Keep diagnostics by physical line. Invalid records never become model evidence."""
     report = {"issues": [], "records": []}
@@ -145,11 +163,18 @@ def inspect_trace(path, root=None):
         row = {"line": line, "status": "incomplete"}
         report["records"].append(row)
         try:
-            r = json.loads(raw)
+            r = json.loads(
+                raw.decode("utf-8"),
+                object_pairs_hook=_unique_fields,
+                parse_constant=_invalid_constant,
+            )
             if type(r["v"]) is not int or r["v"] != 1 or r["build"] != BASE:
                 raise ValueError("version")
             instance = (r["run"], r["instance"])
             seq = r["seq"]
+            dropped = r.get("dropped", 0)
+            if type(dropped) is not int or dropped < 0:
+                raise ValueError("invalid dropped count")
             if (
                 not all(isinstance(i, str) and i for i in instance)
                 or type(seq) is not int
@@ -178,6 +203,8 @@ def inspect_trace(path, root=None):
                     {"to": line, "reason": "queue_drops", "count": r["dropped"]}
                 )
             stages = pick(r["result"], ["prewrite", "spec", "status"])
+            if "timer" in r["result"]:
+                stages["timer"] = r["result"]["timer"]
             if set(stages.values()) - {"not_attempted", "ok", "failed", "unknown"}:
                 raise ValueError("write status")
             row["writes"] = stages
@@ -197,6 +224,13 @@ def inspect_trace(path, root=None):
             }.items():
                 if decision[field] not in allowed:
                     raise ValueError("invalid decision." + field)
+            if "signals" in r["decision"]:
+                signals = r["decision"]["signals"]
+                if not isinstance(signals, dict) or not all(
+                    k and type(v) is int and 0 <= v < 2**31 for k, v in signals.items()
+                ):
+                    raise ValueError("invalid decision.signals")
+                decision["signals"] = signals
             row["recorded"] = decision
             batch.append(snapshot(str(line), r, r["at"]))
             row["status"] = "validated"

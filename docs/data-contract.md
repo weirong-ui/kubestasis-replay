@@ -29,11 +29,11 @@ python -m replay trace tests/fixtures/boundary.jsonl --upstream .local/kubestasi
 | at / evaluated | 决策时钟。未进入伸缩分支时填写 false，保留写入信息并跳过回放。 |
 | input | 实际传入的 current、has_policy、has_source。策略存在时需提供 min、max、window_s、cooldown_s、step_pct、hysteresis_pct 及实际 below_target_since、last_scaling_at。无历史为 null。 |
 | input.metrics / votes | 有来源和策略时保留实际指标顺序，逐一校验类型、目标、连续 index。重复类型分开消费。弃权时 ok=false 且 want=null，无法判断具体原因。 |
-| decision | 记录 action、to、reason_code、timer_op。计时建议为 keep、set 或 clear。只供本地比较。 |
-| result | prewrite、spec、status 分别记录 not_attempted、ok、failed 或 unknown。写入成功不能证明 Pod 已经 Ready。 |
+| decision | 记录 action、to、reason_code、timer_op。计时建议为 keep、set 或 clear。只供本地比较。可选 signals 为原引擎按指标类型记录的整数映射，若存在也须与回放一致。相同类型的每次投票仍按 index 单独保留。 |
+| result | 可选 timer 记录低负载起点更新。prewrite、spec、status 分别记录 not_attempted、ok、failed 或 unknown。写入成功不能证明 Pod 已经 Ready。 |
 
-受控开发题以固定 UTC 时刻和题内秒差构造快照，正式逐轮记录保留原始时钟。两者不能混用。检查器不将上一轮的建议作为下一轮的已知状态。部分 JSON、重复行和缺字段保留物理行号，原始输入文件保持不变。未采到的数据不能补零。
+受控开发题以固定 UTC 时刻和题内秒差构造快照，正式逐轮记录保留原始时钟。两者不能混用。检查器不将上一轮的建议作为下一轮的已知状态。可选 dropped 必须是非负整数。部分 JSON、重复字段、重复行和缺字段保留物理行号，原始输入文件保持不变。未采到的数据不能补零。
 
 ## 采集边界
 
-本仓库负责读取、核验和回放，尚无来自真实 DecisionSink 的新数据。上游接入时需在原调和路径复制输入，记录三步写入状态和结束路径，默认关闭。需要在控制器侧另测写满丢弃、关停、写盘失败与开启前后的行为一致性。当前故障测试使用构造记录，仅覆盖离线检查器和回放逻辑。请将真实数据与模型调用记录放入 `.local/`，脱敏审核后再决定是否分享。
+本仓库负责读取、核验和回放，尚无来自真实 DecisionSink 的新数据。上游接入时需在原调和路径复制输入，记录三步写入状态和结束路径，默认关闭。需要在控制器侧另测写满丢弃、关停、写盘失败与开启前后的行为一致性。[控制器隔离试验](../reports/controller.md)已经用模拟接口核对了各步写入与回放结果。它没有接入线上采集，也未测量写盘对控制器的影响。请将真实数据与模型调用记录放入 `.local/`，脱敏审核后再决定是否分享。

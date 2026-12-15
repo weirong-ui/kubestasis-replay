@@ -54,4 +54,4 @@ jobs:
       - run: diff -u reports/go.json .local/go.json
       - run: python -m replay sweep "$KUBESTASIS_SOURCE" --save .local/sweep.md
       - run: diff -u reports/sweep.md .local/sweep.md
-      - run: python -m pytest tests/test_engine.py tests/test_sweep.py -q
+      - run: python -m pytest tests/test_engine.py tests/test_sweep.py tests/test_capture.py -q

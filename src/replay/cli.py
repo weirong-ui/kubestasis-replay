@@ -24,6 +24,10 @@ def verify(root):
 
 
 def execute(a):
+    if a.command == "capture-demo":
+        from .capture import capture
+
+        return capture(a.upstream, a.save)
     if a.command == "sweep":
         from .sweep import check_sweep
 
@@ -138,6 +142,11 @@ def main():
     sweep = sub.add_parser("sweep", help="audit the additional 28 historical telemetry runs")
     sweep.add_argument("upstream", type=Path)
     sweep.add_argument("--save", type=Path)
+    capture = sub.add_parser(
+        "capture-demo", help="exercise the Go controller against a fake client"
+    )
+    capture.add_argument("upstream", type=Path)
+    capture.add_argument("--save", type=Path)
     trace = sub.add_parser("trace")
     trace.add_argument("path", type=Path)
     trace.add_argument("--upstream", type=Path)
