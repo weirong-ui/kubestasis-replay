@@ -4,7 +4,7 @@
 
 当节点状态变成 Unknown，原 Leader 还在做决策吗？这个离线工具把 [KubeStasis](https://github.com/weirong-ui/kubestasis) 演练里的节点状态、Lease、计数器和失败事件放在同一条时间线上。点开引用可以核对原始行。策略题通过固定版本的 Go `Decide` 复算。
 
-**[先看一题](reports/verification.md) · [运行手册](docs/runbook.md) · [数据契约](docs/data-contract.md) · [评测协议](docs/protocol.md)**
+**[先看一题](reports/verification.md) · [模型实验与错误分析](reports/experiments.md) · [运行手册](docs/runbook.md) · [数据契约](docs/data-contract.md) · [评测协议](docs/protocol.md)**
 
 ![D01 复盘页，节点异常窗口内的决策计数从 54 增长到 58，右侧列出原始行和判断边界](docs/replay.png)
 
@@ -28,6 +28,14 @@ python -m replay serve
 | [D07](http://127.0.0.1:8765/?case=D07) | 把检查窗口调到 ±40 秒，点击两个圆点。它们指向同一条失败记录，仍只计一次。 |
 | [P04](http://127.0.0.1:8765/?case=P04) 和 [P05](http://127.0.0.1:8765/?case=P05) | 低负载持续 59 秒时保持 5 副本，达到 60 秒后按 20% 步长缩至 4。 |
 
+## 模型引用能定位，就能相信回答吗？
+
+在 [D03 模型原文](http://127.0.0.1:8765/?case=D03&study=dev&attempt=1%2Fdirect#archive)中，Qwen3 引用第 32 行，算出接管耗时 18.516 秒。点开那行，持有者仍是旧 Pod。第 35 行才首次采到新 Pod，按记录值相差 21.955 秒。两行都在模型输入里，只有核对内容才能看出错误。
+
+本地 Qwen3-4B-Instruct-2507 在 18 道开发题上运行 3 种方法各 3 轮。[主实验](reports/experiments.md)共 162 次尝试。预测题中 21/45 的动作和目标同时匹配 Go，加入格式和引用要求后为 0/45。历史题有 36 条待独立复核。
+
+打开[本机逐题对照](http://127.0.0.1:8765/study)查看每条记录，或直接读[三轮报告](reports/qwen3-4b-dev/report.md)。查看与核对公开报告都无需模型。
+
 ## 命令行
 
 ```bash
@@ -36,6 +44,7 @@ python -m replay import
 python -m replay show D01
 python -m replay show D02 --raw
 python -m replay show P05
+python -m replay check-report reports/qwen3-4b-dev
 python -m pytest -q
 ```
 
@@ -50,8 +59,8 @@ python -m pytest -q
 ## 进度与适用范围
 
 - [公开开发题](eval/dev/README.md)包括 5 道预测题、5 道解释题和 8 道历史题。以 [4864321](https://github.com/weirong-ui/kubestasis/tree/4864321faa001568fb607b4a07a940d76cabb0b0) 为基线，对照 16 个上游文件和 767 条题内引用，同一行在不同题中会重复计入。
-- [三种模型流程](docs/protocol.md)共用题级白名单。未指定模型时只做配置检查。[首轮检查](reports/preflight/report.md)的 54 项均为未运行，尚无真实模型成绩。
-- v0.1 可读取和复算符合契约的逐轮快照。未改动上游控制器或接入线上采集，未做外部用户试用。历史计数不能还原每次操作。开发题之间有关联，正式评测需要独立采样。
+- [三种模型流程](docs/protocol.md)共用题级白名单。v0.2 按各轮实际发送的行与字段核验引用。未指定模型时批量命令只做配置检查，保留 [v0.1 的 54 项预检](reports/preflight/report.md)供追溯。
+- 支持读取和复算逐轮快照，未修改上游仓库或接入线上采集，未做外部用户试用。历史计数不能还原每次操作。开发题之间有关联，正式评测需要独立采样。
 
 ## 许可
 

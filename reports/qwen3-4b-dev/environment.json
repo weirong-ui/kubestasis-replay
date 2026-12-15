@@ -1,0 +1,88 @@
+{
+  "recorded_at": "2026-12-14T11:03:06.642236+00:00",
+  "started_at": "2026-12-14T10:44:59Z",
+  "dataset": "dev-v0.1",
+  "manifest_sha256": "d627ffba5c5181426a07538cd93fe3a3aaf3375e916f35ab98c48e2383828232",
+  "runtime_commit": "e3cc8b9e831fd24a538e3b7baf2c53fc79a4822b",
+  "runtime_files": {
+    "runners.py": "37bc7d204304ec6d7bd9852a85a9f6919fb42cae0c61eadba58dee83740f6b29",
+    "schema.py": "fe29265fc00b2f28ccecce798472afa30e6fb46e46e655e39a2355d2f101bf76",
+    "tools.py": "7bdb4a086c49eadc6b906b70fbc3e1e5cf37d2afcb5cb03dfed708b280b26793",
+    "retrieval.py": "016293eb5b9b624dcea0837333a07d411bd85ceb58af81bf5f6a0bcf0388e36c",
+    "views.py": "7e84526baff6ce10b0bfe73f92fe1de212ba514961616d35270c534532277295",
+    "provenance.py": "713ab70dcfcdb35696396618e7c93369a99d83884d1d556811244c161ee4248e"
+  },
+  "model": {
+    "name": "Qwen3-4B-Instruct-2507-Q4_K_M",
+    "source": "https://modelscope.cn/models/unsloth/Qwen3-4B-Instruct-2507-GGUF",
+    "file": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+    "size_bytes": 2497281120,
+    "sha256": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597"
+  },
+  "backend": {
+    "distribution": "Docker Desktop model-runner llama-server for Windows",
+    "version": "version: 1 (ac4cdde)\nbuilt with Clang 19.1.5 for Windows x86_64",
+    "binary_sha256": "028edd9aa7d9ab8854c91fdda1d7d8e6fd0a141868c4a76eb1753a265ebe6d36",
+    "args": "--alias qwen3-4b-instruct-2507-q4-k-m --host 127.0.0.1 --port 18471 --ctx-size 12288 --parallel 1 --threads 6 --threads-batch 8 --cache-ram 0 --no-ui --n-gpu-layers 0 --seed 42 --cache-type-k q8_0 --cache-type-v q8_0 --flash-attn on"
+  },
+  "system": {
+    "os": "Windows-11-10.0.26300-SP0",
+    "python": "3.13.5 (tags/v3.13.5:6cb20a2, Jun 11 2025, 16:15:46) [MSC v.1943 64 bit (AMD64)]",
+    "cpu": "AMD Ryzen 7 8745H",
+    "logical_cpus": 16,
+    "memory_mib": 20284,
+    "gpu_offload": false
+  },
+  "packages": [
+    "annotated-doc==0.0.7",
+    "annotated-types==0.8.0",
+    "anyio==4.16.0",
+    "certifi==2026.11.20",
+    "click==8.5.1",
+    "colorama==0.4.6",
+    "fastapi==0.168.0",
+    "greenlet==3.5.6",
+    "h11==0.16.0",
+    "httpcore==1.0.9",
+    "httpx==0.29.0",
+    "idna==3.22",
+    "iniconfig==2.3.1",
+    "Jinja2==3.1.6",
+    "MarkupSafe==3.0.4",
+    "opentelemetry-api==1.46.1",
+    "packaging==26.4",
+    "playwright==1.66.0",
+    "pluggy==1.7.0",
+    "pydantic==2.14.4",
+    "pydantic_core==2.50.5",
+    "Pygments==2.21.0",
+    "pytest==9.2.0",
+    "ruff==0.17.7",
+    "starlette==1.10.0",
+    "typing-inspection==0.4.5",
+    "typing_extensions==4.16.0",
+    "uvicorn==0.56.0"
+  ],
+  "command": "python -m replay batch --model qwen3-4b-instruct-2507-q4-k-m --endpoint http://127.0.0.1:18471/v1/chat/completions --timeout 600 --ranker bm25 --structured --model-sha256 3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597 --backend llama.cpp-ac4cdde --repeat 3 --out .local/study03.jsonl",
+  "batch_sha256": "86b85a77c3b87b26954be80377e9d291b18d0c7eff460686c8f7f9c07d57d6ba",
+  "returned_model_names": {
+    "qwen3-4b-instruct-2507-q4-k-m": 179
+  },
+  "temperature": 0,
+  "last_write_utc": "2026-12-15T07:15:46.204786+00:00",
+  "resume": {
+    "runtime_commit": "fe13845d553868fd060ab3b6dc573a70333b081a",
+    "runtime_files": {
+      "runners.py": "737bb5fa81ce6415f2f6126e692564614fe179c690b81610e90a9b9a62f48eaf",
+      "schema.py": "0537eeb0fb75996caf927bf96046064efe2ca6526dfc874bf42a5089b1cf7892",
+      "tools.py": "7bdb4a086c49eadc6b906b70fbc3e1e5cf37d2afcb5cb03dfed708b280b26793",
+      "retrieval.py": "016293eb5b9b624dcea0837333a07d411bd85ceb58af81bf5f6a0bcf0388e36c",
+      "views.py": "7e84526baff6ce10b0bfe73f92fe1de212ba514961616d35270c534532277295",
+      "provenance.py": "713ab70dcfcdb35696396618e7c93369a99d83884d1d556811244c161ee4248e"
+    },
+    "records_copied": 101,
+    "original_sha256": "7b61d87adb25c548d1e63ae52a808d87029549734562a2782f47ca1102c9684b",
+    "first_new_attempt": "2/tools/P04",
+    "command": "python -m replay batch --model qwen3-4b-instruct-2507-q4-k-m --endpoint http://127.0.0.1:18471/v1/chat/completions --timeout 600 --ranker bm25 --structured --model-sha256 3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597 --backend llama.cpp-ac4cdde --repeat 3 --resume-from .local/study03.jsonl --out .local/study03-completed.jsonl"
+  }
+}
