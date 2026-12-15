@@ -63,10 +63,10 @@ def execute(a):
             structured=a.structured,
             field_refs=a.field_refs,
         )
-        batch(a.out, load_cases(), cfg, a.repeat)
+        stats = batch(a.out, load_cases(), cfg, a.repeat, a.resume_from)
         return {
             "output": str(a.out),
-            "records": 54 * a.repeat,
+            **stats,
             "model": cfg.model or "not_configured",
         }
     if a.command == "show":
@@ -134,6 +134,11 @@ def main():
     run.add_argument("--input-usd", type=float)
     run.add_argument("--output-usd", type=float)
     run.add_argument("--repeat", type=int, choices=(1, 3), default=1)
+    run.add_argument(
+        "--resume-from",
+        type=Path,
+        help="copy a verified interrupted prefix and finish in a new file",
+    )
     run.add_argument("--out", type=Path, default=LOCAL / "attempts.jsonl")
     audit = sub.add_parser("audit", help="replay a local model attempt and verify citations")
     audit.add_argument("path", type=Path)

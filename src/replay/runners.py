@@ -364,18 +364,65 @@ def attempt(raw, method, cfg, ask=request):
     return result
 
 
-def batch(dest, views, cfg, repeats=1):
+def _check_prefix(data, jobs, cfg, manifest):
+    from .audit import verify_attempt
+
+    lines = data.splitlines()
+    if not lines or len(lines) >= len(jobs):
+        raise ValueError("resume requires a non-empty unfinished batch")
+    expected = asdict(cfg)
+    expected.pop("endpoint")
+    for i, line in enumerate(lines):
+        item = json.loads(line)
+        n, method, view = jobs[i]
+        if (
+            not isinstance(item, dict)
+            or type(item.get("repeat")) is not int
+            or item["repeat"] != n
+            or item.get("method") != method
+            or item.get("case") != view["id"]
+            or item.get("manifest") != manifest
+        ):
+            raise ValueError(f"unexpected resume entry at line {i + 1}")
+        # v0.2 batches before the optional field constraint omit this disabled flag.
+        if i == 0 and not cfg.field_refs and "field_refs" not in item["config"]:
+            expected.pop("field_refs")
+        if item["config"] != expected:
+            raise ValueError(f"resume configuration mismatch at line {i + 1}")
+        messages, _ = prepare(view, method, cfg.max_input, cfg.ranker)
+        if item.get("prompt_sha256") != fingerprint(messages) or verify_attempt(item, view) in (
+            "untraceable",
+            "trace_mismatch",
+        ):
+            raise ValueError(f"unverifiable resume entry at line {i + 1}")
+    return len(lines), expected
+
+
+def batch(dest, views, cfg, repeats=1, resume_from=None):
     from .ingest import KIT, digest
 
     if repeats not in (1, 3):
         raise ValueError("choose 1 or 3 repeats")
     manifest = digest(KIT / "manifest.json")
     cases = list(views)
+    jobs = [(n, m, v) for n in range(1, repeats + 1) for m in METHODS for v in cases]
+    data = b""
+    start, settings = 0, None
+    if resume_from is not None:
+        data = resume_from.read_bytes()
+        start, settings = _check_prefix(data, jobs, cfg, manifest)
     dest.parent.mkdir(parents=True, exist_ok=True)
-    with dest.open("x", encoding="utf-8") as f:
-        for n in range(1, repeats + 1):
-            for method in METHODS:
-                for v in cases:
-                    item = attempt(v, method, cfg)
-                    item.update(repeat=n, manifest=manifest)
-                    print(compact(item), file=f, flush=True)
+    with dest.open("xb") as f:
+        if data:
+            f.write(data)
+            if not data.endswith(b"\n"):
+                f.write(b"\n")
+            f.flush()
+        for n, method, view in jobs[start:]:
+            item = attempt(view, method, cfg)
+            if settings is not None:
+                item["config"] = settings
+            item.update(repeat=n, manifest=manifest)
+            f.write(compact(item).encode("utf-8") + b"\n")
+            f.flush()
+    return {"records": len(jobs), "resumed": start}

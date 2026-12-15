@@ -48,6 +48,16 @@ python -m replay grade .local/study.jsonl --out .local/study
 
 省略 `--model` 只生成预检。可用 `--input-usd` 和 `--output-usd` 提供每百万 tokens 美元单价。查看[复核指南](review.md)获取盲审和分歧裁定命令。
 
+### 从中断处继续
+
+确认原进程已经停止，保留全部原参数，给 `--resume-from` 传入旧文件，为 `--out` 选择新路径。例如原先运行了三轮计划，命令如下。
+
+```bash
+python -m replay batch --model MODEL_ID --endpoint http://127.0.0.1:18471/v1/chat/completions --ranker bm25 --structured --timeout 180 --backend BACKEND_VERSION --model-sha256 MODEL_SHA256 --repeat 3 --resume-from .local/study.jsonl --out .local/continued.jsonl
+```
+
+程序按轮次、方法、题号检查文件是否为任务列表的连续开头，并核对清单、配置、提示摘要和可重建的回复。已有超时、无效输出等失败原样保留。验证后将原始字节复制到新文件，再从第一条未落盘的任务开始。缺行、重复、损坏的 JSON 和配置变化会导致停止，不覆盖任何已有文件。若末行写到一半，另存一份保留全部完整行的副本，记录舍弃的尾部字节。模型文件和服务端实际版本仍需运行者自行核实。复核和评分均使用续跑产生的新文件。
+
 ## 读报告
 
 - CSV 的 `decision_match` 单独检查预测题的题号、动作和整数目标。分母包含全部已运行预测题，无有效预测记未匹配。引用错误时仍可能匹配，这一诊断不改变主判分，也不能证明理由成立。
