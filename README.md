@@ -32,9 +32,15 @@ python -m replay serve
 
 在 [D03 模型原文](http://127.0.0.1:8765/?case=D03&study=dev&attempt=1%2Fdirect#archive)中，Qwen3 引用第 32 行，算出接管耗时 18.516 秒。点开那行，持有者仍是旧 Pod。第 35 行才首次采到新 Pod，按记录值相差 21.955 秒。两行都在模型输入里，只有核对内容才能看出错误。
 
-本地 Qwen3-4B-Instruct-2507 在 18 道开发题上运行 3 种方法各 3 轮。[主实验](reports/experiments.md)共 162 次尝试。预测题中 21/45 的动作和目标同时匹配 Go，加入格式和引用要求后为 0/45。历史题有 36 条待独立复核。
+本地 Qwen3-4B-Instruct-2507 在 18 道开发题上运行 3 种方法各 3 轮。[主实验](reports/experiments.md)共 162 次尝试。发现模型常把字段路径写错后，用相同的首轮消息重跑 10 道策略题，限制它只能引用已提供的字段。下表只比较[两批共有的 90 对记录](reports/field-comparison.md)。
 
-打开[本机逐题对照](http://127.0.0.1:8765/study)查看每条记录，或直接读[三轮报告](reports/qwen3-4b-dev/report.md)。查看与核对公开报告都无需模型。
+| 检查项 | [主实验](reports/qwen3-4b-dev/report.md) | [字段约束](reports/qwen3-4b-fields/report.md) |
+| --- | ---: | ---: |
+| 预测与解释的格式和引用通过 | 0/90 | 90/90 |
+| 预测动作与目标匹配 Go | 21/45 | 27/45 |
+| 预测同时通过格式、引用、判断和决策检查 | 0/45 | 27/45 |
+
+**新增的 6 次决策匹配全部来自 P03。** [这次回答](http://127.0.0.1:8765/?case=P03&study=policy&attempt=1%2Fdirect#archive)正确给出扩容至 6，却把 QPS 和延迟的阈值当成副本需求。36 条历史回答和 45 条解释仍待独立复核。打开[本机逐题对照](http://127.0.0.1:8765/study?study=policy)可切换同题、同方法、同轮次的两份记录，无需模型。
 
 ## 命令行
 
@@ -45,6 +51,8 @@ python -m replay show D01
 python -m replay show D02 --raw
 python -m replay show P05
 python -m replay check-report reports/qwen3-4b-dev
+python -m replay check-report reports/qwen3-4b-fields
+python -m replay compare-fields reports/qwen3-4b-dev reports/qwen3-4b-fields
 python -m pytest -q
 ```
 

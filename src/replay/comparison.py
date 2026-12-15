@@ -2,6 +2,7 @@
 
 from collections import Counter
 
+from .ingest import read
 from .report_check import load_report
 from .runners import METHODS
 from .tables import ratio
@@ -14,6 +15,18 @@ def _transition(pairs, predicate):
 
 def _row(values):
     return "| " + " | ".join(map(str, values)) + " |"
+
+
+def _environment_note(original, constrained):
+    paths = [folder / "environment.json" for folder in (original, constrained)]
+    if not all(path.is_file() for path in paths):
+        return "未同时提供两份环境记录，无法核对实际后端和启动参数。"
+    left, right = map(read, paths)
+    for key in ("binary_sha256", "version", "args"):
+        value = left["backend"].get(key)
+        if not isinstance(value, str) or not value.strip() or value != right["backend"].get(key):
+            raise ValueError(f"backend environment missing or different: {key}")
+    return "两份环境记录中的推理后端版本、程序摘要和启动参数一致。"
 
 
 def compare_fields(original, constrained):
@@ -42,6 +55,8 @@ def compare_fields(original, constrained):
         "# 策略题字段引用对照",
         "",
         f"共 {n} 对，包含 {len(predictions)} 对预测。按轮次、方法和题号配对，首轮消息摘要全部一致。只比较自动检查结果。",
+        "",
+        _environment_note(original, constrained),
         "",
         f"原批次 `{a['batch_sha256']}`",
         "",

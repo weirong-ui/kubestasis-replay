@@ -1,0 +1,26 @@
+{
+  "protocol": "replay-v0.2",
+  "suite": "policy",
+  "rounds": [
+    1,
+    2,
+    3
+  ],
+  "manifest": "d627ffba5c5181426a07538cd93fe3a3aaf3375e916f35ab98c48e2383828232",
+  "batch_sha256": "e5f8b8c1574c38ce1b47d4e554af0a48dbc399588b7cc14481e722d3e1804041",
+  "scores_sha256": "3707cafac90a788b4f341d023ade74a2e54d9075071f4c5c52f65cc1b1035291",
+  "config": {
+    "model": "qwen3-4b-instruct-2507-q4-k-m",
+    "max_input": 16000,
+    "max_output": 1200,
+    "timeout": 600.0,
+    "input_usd": null,
+    "output_usd": null,
+    "ranker": "bm25",
+    "model_sha256": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
+    "backend": "llama.cpp-ac4cdde",
+    "structured": true,
+    "field_refs": true
+  },
+  "review_count": 0
+}

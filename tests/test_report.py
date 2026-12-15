@@ -121,6 +121,7 @@ def test_paired_comparison(tmp_path, cases, monkeypatch):
     changed = generate(tmp_path, cases, monkeypatch, field_refs=True)
     result = compare_fields(base, changed)
     assert "共 30 对" in result
+    assert "未同时提供两份环境记录" in result
     assert "| P/E 格式与引用 | 0 | 0 | 30 | 0 |" in result
     assert "| P 动作与目标 | 6 | 0 | 0 | 9 |" in result
     assert "| P 自动判分 | 0 | 0 | 6 | 9 |" in result
