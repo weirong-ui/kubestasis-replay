@@ -24,6 +24,10 @@ def verify(root):
 
 
 def execute(a):
+    if a.command == "check-split":
+        from .splits import check_split
+
+        return check_split(a.candidate, a.save_dev)
     if a.command == "capture-demo":
         from .capture import capture
 
@@ -127,6 +131,13 @@ def main():
     parser = argparse.ArgumentParser(prog="replay")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("import", help="verify and import the development cases into SQLite")
+    split = sub.add_parser(
+        "check-split", help="check candidate metadata for overlap with development cases"
+    )
+    split.add_argument("candidate", nargs="?", type=Path)
+    split.add_argument(
+        "--save-dev", type=Path, help="write only the development index to a new file"
+    )
     public = sub.add_parser("check-report", help="verify a published scorecard offline")
     public.add_argument("folder", type=Path)
     compare = sub.add_parser("compare-fields", help="compare two graded policy citation settings")

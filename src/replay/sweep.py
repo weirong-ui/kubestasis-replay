@@ -1,6 +1,7 @@
 """Regression check of the event-window algorithm on the pinned stabilization sweep."""
 
 import csv
+import hashlib
 import json
 import subprocess
 from collections import Counter
@@ -15,6 +16,18 @@ SOURCE = "docs/benchmark/stabilization-sweep"
 RUNS = ["A1", "A2", "A3"] + [f"S{w}-{n}" for w in (0, 30, 60, 120, 300) for n in range(1, 6)]
 SECOND = 10**9
 RADIUS = 30
+
+
+def source_hashes(root):
+    return {
+        name: {
+            ext: hashlib.sha256(
+                (root / SOURCE / f"run-{name}.{ext}").read_bytes().replace(b"\r\n", b"\n")
+            ).hexdigest()
+            for ext in ("csv", "failures.jsonl", "meta.txt")
+        }
+        for name in RUNS
+    }
 
 
 def align(samples, events, start, duration):
@@ -149,6 +162,8 @@ def check_sweep(root, save=None):
 
     if git("rev-parse", "HEAD") != BASE or git("status", "--porcelain", "--", SOURCE):
         raise ValueError("expected unchanged sweep data at " + BASE)
+    if source_hashes(root) != json.loads(Path("reports/sweep-sources.json").read_text("utf-8")):
+        raise ValueError("unexpected sweep file hashes")
     results = [read_run(root / SOURCE, name) for name in RUNS]
     summary = {
         k: sum(r[k] for r in results) for k in ("samples", "events", "warmup", "inside", "after")
