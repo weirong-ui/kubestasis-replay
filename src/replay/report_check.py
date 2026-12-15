@@ -6,7 +6,7 @@ from itertools import product
 
 from .audit import INTERRUPTED
 from .grading import keys
-from .ingest import KIT, digest, load_cases
+from .ingest import KIT, digest, load_cases, read
 from .provenance import PROTOCOL, fingerprint, initial_refs
 from .runners import METHODS, SUITES, Config, prepare
 from .scorecard import examples, read_scores
@@ -119,10 +119,27 @@ def load_report(folder):
             or r["tools"] > 4
             or r["turns"] > 5
             or r["delivered_calls"] > r["tools"]
+            or r["truncated_calls"] > r["tools"]
+            or r["unavailable_calls"] + r["duplicate_calls"] > r["tools"]
             or r["query_count"] > r["delivered_calls"]
             or (m != "tools" and (r["tools"] or r["observed_rows"] > initial))
         ):
             raise ValueError(f"{r['id']}: inconsistent coverage or calls")
+        if r["status"] not in INTERRUPTED | {"not_configured"} and (
+            r["turns"] != r["tools"] + 1
+            or r["tools"] != r["delivered_calls"]
+            or r["observed_rows"] < initial
+            or r["input_tokens"] > cfg.max_input
+            or r["output_tokens"] > cfg.max_output
+        ):
+            raise ValueError(f"{r['id']}: inconsistent usage or completed turns")
+        price = None
+        if r["turns"] and cfg.input_usd is not None:
+            price = (r["input_tokens"] * cfg.input_usd + r["output_tokens"] * cfg.output_usd) / 1e6
+        if price != r["cost_usd"]:
+            raise ValueError(f"{r['id']}: inconsistent cost")
+        if r["status"] == "citation_not_observed" and not r["cited_unseen"]:
+            raise ValueError(f"{r['id']}: missing unobserved citation")
         if r["status"] in INTERRUPTED | {"not_configured"}:
             if r["response_sha256"]:
                 raise ValueError("interrupted attempt has a final response digest")
@@ -131,23 +148,48 @@ def load_report(folder):
         if r["grade"] != _expected_grade(r, answers[cid], cfg):
             raise ValueError(f"{r['id']}: grade mismatch")
         indexed[r["id"]] = r
-    if expected or meta["review_count"] != sum(
-        r["review_pass"] is not None for r in indexed.values()
+    if (
+        expected
+        or type(meta["review_count"]) is not int
+        or meta["review_count"] != sum(r["review_pass"] is not None for r in indexed.values())
     ):
         raise ValueError("incomplete report or reviews")
     if (folder / "report.md").read_text("utf-8") != render(list(indexed.values()), meta, views):
         raise ValueError("report.md differs from the computed tables")
     examples(folder, meta, indexed, views)
+    if (folder / "environment.json").is_file():
+        env = read(folder / "environment.json")
+        seen = env["returned_model_names"]
+        if (
+            env["batch_sha256"] != meta["batch_sha256"]
+            or env["manifest_sha256"] != meta["manifest"]
+            or env["model"]["sha256"] != cfg.model_sha256
+            or env["temperature"] != 0
+            or observed_model_names(seen, cfg.model) != sum(r["turns"] for r in records)
+            or not re.fullmatch("[0-9a-f]{64}", env["backend"]["binary_sha256"])
+        ):
+            raise ValueError("environment does not match report")
     return meta, indexed
+
+
+def observed_model_names(counts, expected):
+    if set(counts) != {expected} or type(counts[expected]) is not int:
+        raise ValueError("unexpected model names in environment")
+    return counts[expected]
 
 
 def check_report(folder):
     meta, indexed = load_report(folder)
+    verified = ["scorecard", "prompts", "predictions", "tables"]
+    if (folder / "examples.json").exists():
+        verified.append("examples")
+    if (folder / "environment.json").exists():
+        verified.append("environment references")
     return {
         "suite": meta["suite"],
         "scores": len(indexed),
         "reviewed": meta["review_count"],
         "grade_counts": dict(Counter(r["grade"] for r in indexed.values())),
-        "verified": ["scorecard", "prompts", "predictions", "tables"],
+        "verified": verified,
         "requires_original_log": ["model responses", "tool delivery", "citation visibility"],
     }

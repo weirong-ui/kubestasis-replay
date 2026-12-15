@@ -55,6 +55,18 @@ function selectRecord(id, focus=false) {
   }
   el('view').href = '/?' + query + (r.example ? '#archive' : '')
   el('view').textContent = r.example ? '回看模型原文与引用 →' : '查看题内证据 →'
+  const other = main.dataset.other
+  if (other) {
+    const target = new URLSearchParams({study:other})
+    const comparable = !r.case.startsWith('D')
+    if (comparable) target.set('record',id)
+    const href = '/study?' + target
+    document.querySelector('[data-study-link="' + other + '"]').href = href
+    const pair = el('pair')
+    pair.hidden = !comparable
+    pair.href = href
+    pair.textContent = '查看同题同轮 · ' + (other === 'policy' ? '开启字段约束' : '关闭字段约束') + ' →'
+  }
   const url = new URL(location.href)
   url.searchParams.set('record', id)
   url.hash = ''

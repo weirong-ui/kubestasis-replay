@@ -13,12 +13,12 @@
 <a class="brand" href="/"><img alt="" src="/static/activity.svg" width="24" height="24">KubeStasis <b>Replay</b></a>
 <nav><span class="online">离线报告</span><a href="/">证据复盘</a><a href="https://github.com/weirong-ui/kubestasis-replay">GitHub ↗</a></nav>
 </div></header>
-<main class="wrap" data-study="{{ study }}" data-current="{{ current }}">
+<main class="wrap" data-study="{{ study }}" data-current="{{ current }}" data-other="{{ counterpart or '' }}">
 <div class="study-header">
 <div><h1>模型评测</h1>
 <p>{{ config.model }} · {{ config.ranker|upper }} · {{ questions|length }} 道公开题 × 3 种方法 × {{ rounds|length }} 轮</p></div>
 <nav aria-label="实验批次">{% for key, label in studies.items() %}
-<a href="/study?study={{ key }}" {% if key==study %}aria-current="page"{% endif %}>{{ label }}</a>
+<a data-study-link="{{ key }}" href="/study?study={{ key }}" {% if key==study %}aria-current="page"{% endif %}>{{ label }}</a>
 {% endfor %}</nav>
 </div>
 <div class="stats">
@@ -70,6 +70,7 @@ aria-label="{{ cid }} {{ label }} 第 {{ n }} 轮 {{ legend[item.category] }}" t
 <dl id="details"></dl>
 <p id="refs"></p>
 <a id="view" href="/">查看题内证据 ↗</a>
+{% if counterpart %}<a id="pair" hidden href="/study?study={{ counterpart }}">对照同一次预测</a>{% endif %}
 <a id="back" href="#matrix">返回对照表 ↑</a>
 <p class="fine">自动检查只核对可计算的字段与引用。待审回答尚无人工结论，重复运行不会增加独立题数。</p>
 {% if selected %}

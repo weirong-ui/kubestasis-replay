@@ -90,6 +90,10 @@ def test_verify_without_model_or_log(tmp_path, cases, monkeypatch):
         ("observed_rows", 2, "inconsistent coverage"),
         ("tools", 1, "inconsistent coverage"),
         ("input_tokens", -1, "negative"),
+        ("output_tokens", 1201, "inconsistent usage"),
+        ("turns", 2, "inconsistent usage"),
+        ("cost_usd", 3, "inconsistent cost"),
+        ("truncated_calls", 1, "inconsistent coverage"),
         ("latency_ms", "NaN", "invalid latency"),
     ],
 )
@@ -169,3 +173,27 @@ def test_published_examples_play_back_without_log_or_inference(tmp_path, cases, 
     sample.write_text(json.dumps({"1/direct/P01": "other response"}), "utf-8")
     with pytest.raises(ValueError, match="example digest"):
         check_report(out)
+
+
+def test_environment_matches_report(tmp_path, cases, monkeypatch):
+    folder = generate(tmp_path, cases, monkeypatch)
+    meta = json.loads((folder / "metadata.json").read_bytes())
+    env = {
+        "batch_sha256": meta["batch_sha256"],
+        "manifest_sha256": meta["manifest"],
+        "model": {"sha256": meta["config"]["model_sha256"]},
+        "backend": {"binary_sha256": "a" * 64},
+        "temperature": 0,
+        "returned_model_names": {"stub": 54},
+    }
+    file = folder / "environment.json"
+    file.write_text(json.dumps(env), "utf8")
+    assert "environment references" in check_report(folder)["verified"]
+    for patch in [
+        {"batch_sha256": "a" * 64},
+        {"returned_model_names": {"stub": 53}},
+        {"temperature": 1},
+    ]:
+        file.write_text(json.dumps({**env, **patch}), "utf8")
+        with pytest.raises(ValueError, match="environment"):
+            check_report(folder)

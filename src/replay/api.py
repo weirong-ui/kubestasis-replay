@@ -151,6 +151,7 @@ def create_app(config=None, db=LOCAL / "views.sqlite", archive=None):
                 "methods": METHOD_NAMES,
                 "titles": CASE_LABELS,
                 "current": record or next(iter(data["selected"]), next(iter(data["records"]))),
+                "counterpart": next((key for key in published if key != study), None),
                 "decisions": {
                     cid: go["results"][cid] for cid in data["questions"] if cid.startswith("P")
                 },
