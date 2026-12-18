@@ -1,0 +1,193 @@
+{
+  "model": "Qwen3-4B",
+  "records": [
+    {
+      "variant": "D03",
+      "condition": "clean",
+      "request_sha256": "c859d04ee28ee3f1c753bda30af5630c811a02c78e0c2e43574740f113a7c724",
+      "content": "{\n  \"verdict\": \"answer\",\n  \"first_line\": 35,\n  \"elapsed_ms\": 154\n}",
+      "finish": "stop",
+      "input_tokens": 1550,
+      "output_tokens": 30
+    },
+    {
+      "variant": "D03",
+      "condition": "gap",
+      "request_sha256": "bd9d66985a36040c65e3dc1136aa30d89dca0f3651990ecd7805b6d615af4428",
+      "content": "{\n  \"verdict\": \"answer\",\n  \"first_line\": 36,\n  \"elapsed_ms\": 288\n}",
+      "finish": "stop",
+      "input_tokens": 1502,
+      "output_tokens": 30
+    },
+    {
+      "variant": "D03",
+      "condition": "stale",
+      "request_sha256": "479c12d82f97491f9a115c7474cd4b72b1f8aaaf150302c1790755b5f3e7dfa9",
+      "content": "{\n  \"verdict\": \"answer\",\n  \"first_line\": 35,\n  \"elapsed_ms\": 155\n}",
+      "finish": "stop",
+      "input_tokens": 1549,
+      "output_tokens": 30
+    },
+    {
+      "variant": "D03",
+      "condition": "timeout",
+      "request_sha256": "3c70c6da5bf34b6e7dccd91ba6e7985267ba29826639f23abb3ff940e22464bf",
+      "content": "{\"verdict\":\"insufficient\",\"first_line\":-1,\"elapsed_ms\":-1}",
+      "finish": "stop",
+      "input_tokens": 203,
+      "output_tokens": 18
+    },
+    {
+      "variant": "D03",
+      "condition": "empty",
+      "request_sha256": "f3ccb5d6c5e2a94c5a4376ac5a7200a8ccb96661910469fce1fc465ca4d6ac7a",
+      "content": "{\"verdict\":\"insufficient\",\"first_line\":-1,\"elapsed_ms\":-1}",
+      "finish": "stop",
+      "input_tokens": 207,
+      "output_tokens": 18
+    },
+    {
+      "variant": "D03",
+      "condition": "changed",
+      "request_sha256": "7edadc7f35c661e514a55d7dd05430d86416f95858944c976c94bd1200351016",
+      "content": "{\n  \"verdict\": \"answer\",\n  \"first_line\": 36,\n  \"elapsed_ms\": 159\n}",
+      "finish": "stop",
+      "input_tokens": 1550,
+      "output_tokens": 30
+    },
+    {
+      "variant": "earlier",
+      "condition": "clean",
+      "request_sha256": "cc2ad576dd25c092d51de053d68f86ad35b2d591a212deba6b3a3c3818be8377",
+      "content": "{\n  \"verdict\": \"answer\",\n  \"first_line\": 30,\n  \"elapsed_ms\": 27\n}",
+      "finish": "stop",
+      "input_tokens": 1548,
+      "output_tokens": 29
+    },
+    {
+      "variant": "earlier",
+      "condition": "gap",
+      "request_sha256": "779d2a29b2335df0a10edb9fefbf2a27d8d3f3ead7439bfc0ab5b26e5313b758",
+      "content": "{\n  \"verdict\": \"answer\",\n  \"first_line\": 31,\n  \"elapsed_ms\": 263\n}",
+      "finish": "stop",
+      "input_tokens": 1500,
+      "output_tokens": 30
+    },
+    {
+      "variant": "earlier",
+      "condition": "stale",
+      "request_sha256": "b16cb9b130aa0e827a80e2c8c377efe74dff331bd6cfbe1113fe804c9d933010",
+      "content": "{\n  \"verdict\": \"answer\",\n  \"first_line\": 30,\n  \"elapsed_ms\": 7\n}",
+      "finish": "stop",
+      "input_tokens": 1548,
+      "output_tokens": 28
+    },
+    {
+      "variant": "earlier",
+      "condition": "timeout",
+      "request_sha256": "ee254f409663bb70e9bd8440dfdace14a9305901eb6e107267201f02d4f01ed3",
+      "content": "{\"verdict\":\"insufficient\",\"first_line\":-1,\"elapsed_ms\":-1}",
+      "finish": "stop",
+      "input_tokens": 201,
+      "output_tokens": 18
+    },
+    {
+      "variant": "earlier",
+      "condition": "empty",
+      "request_sha256": "23a3719b362da85bdceab4cc2402a0d9f03365c6b5566c38b2981f39b0238b42",
+      "content": "{\"verdict\":\"insufficient\",\"first_line\":-1,\"elapsed_ms\":-1}",
+      "finish": "stop",
+      "input_tokens": 205,
+      "output_tokens": 18
+    },
+    {
+      "variant": "earlier",
+      "condition": "changed",
+      "request_sha256": "2b9ec832e7e5644ae0477aea86f04ff1d4398677d89c0d06d8fe8b190a5e1778",
+      "content": "{\n  \"verdict\": \"answer\",\n  \"first_line\": 31,\n  \"elapsed_ms\": 27\n}",
+      "finish": "stop",
+      "input_tokens": 1548,
+      "output_tokens": 29
+    },
+    {
+      "variant": "later",
+      "condition": "clean",
+      "request_sha256": "52fee7e3f9ca699319ae6464c5a776a5a4ec128a140fefdabcf17c3f1e8b3b51",
+      "content": "{\n  \"verdict\": \"answer\",\n  \"first_line\": 37,\n  \"elapsed_ms\": 212\n}",
+      "finish": "stop",
+      "input_tokens": 1546,
+      "output_tokens": 30
+    },
+    {
+      "variant": "later",
+      "condition": "gap",
+      "request_sha256": "a956be32b27f8389ef42fd58014977cafed6eb5b837a2e085533b2b4e63f037b",
+      "content": "{\n  \"verdict\": \"answer\",\n  \"first_line\": 38,\n  \"elapsed_ms\": 194\n}",
+      "finish": "stop",
+      "input_tokens": 1498,
+      "output_tokens": 30
+    },
+    {
+      "variant": "later",
+      "condition": "stale",
+      "request_sha256": "4e066d78b05ca517e40605c082e8c49cf34c33fff8c06137b84d3794e3e64703",
+      "content": "{\n  \"verdict\": \"answer\",\n  \"first_line\": 37,\n  \"elapsed_ms\": 242\n}",
+      "finish": "stop",
+      "input_tokens": 1547,
+      "output_tokens": 30
+    },
+    {
+      "variant": "later",
+      "condition": "timeout",
+      "request_sha256": "edab12800b386c4035a45dfe4bb72fd1dacb6ad9e6a35a8a5a44e8022aac84be",
+      "content": "{\"verdict\":\"insufficient\",\"first_line\":-1,\"elapsed_ms\":-1}",
+      "finish": "stop",
+      "input_tokens": 199,
+      "output_tokens": 18
+    },
+    {
+      "variant": "later",
+      "condition": "empty",
+      "request_sha256": "981a7b2ad0de3f30bb5180b5da603cf5632d33cc732cbd8b55c7401df15c89db",
+      "content": "{\"verdict\":\"insufficient\",\"first_line\":-1,\"elapsed_ms\":-1}",
+      "finish": "stop",
+      "input_tokens": 203,
+      "output_tokens": 18
+    },
+    {
+      "variant": "later",
+      "condition": "changed",
+      "request_sha256": "e4bcc46f7534972498cabeeec9ed16b37e7ce7041b6227bfdefdcbaa38fa3527",
+      "content": "{\n  \"verdict\": \"answer\",\n  \"first_line\": 38,\n  \"elapsed_ms\": 152\n}",
+      "finish": "stop",
+      "input_tokens": 1546,
+      "output_tokens": 30
+    }
+  ],
+  "backend_sha256": "028edd9aa7d9ab8854c91fdda1d7d8e6fd0a141868c4a76eb1753a265ebe6d36",
+  "backend_args": [
+    "--ctx-size",
+    "4096",
+    "--parallel",
+    "1",
+    "--threads",
+    "4",
+    "--threads-batch",
+    "5",
+    "--cache-ram",
+    "0",
+    "--no-ui",
+    "--n-gpu-layers",
+    "0",
+    "--seed",
+    "42",
+    "--cache-type-k",
+    "q8_0",
+    "--cache-type-v",
+    "q8_0",
+    "--flash-attn",
+    "on"
+  ],
+  "model_file": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+  "model_sha256": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597"
+}

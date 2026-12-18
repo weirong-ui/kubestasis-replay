@@ -24,6 +24,43 @@ def verify(root):
 
 
 def execute(a):
+    if a.command == "check-handoff":
+        from .handoff_study import sources, tool_result
+        from .trust import check_handoff, solve
+
+        source = next(sources())
+        result = tool_result(source, a.condition)
+        claim = {"verdict": "answer", "first_line": a.line, "elapsed_ms": a.ms}
+        status = check_handoff(source, result, json.dumps(claim))
+        fact = solve(source, result)
+        return {
+            "case": source["run"],
+            "claim": claim,
+            "status": status,
+            "computed": {"first_line": fact[0], "elapsed_ms": fact[1]} if fact else None,
+        }
+    if a.command == "trust-study":
+        from .trust_study import render
+
+        report = render(a.upstream)
+        if a.out:
+            a.out.parent.mkdir(parents=True, exist_ok=True)
+            a.out.write_text(report, "utf-8", newline="\n")
+            return {"output": str(a.out)}
+        print(report, end="")
+        return None
+    if a.command == "handoff-run":
+        from .handoff_study import collect
+        from .trust_study import summarize
+
+        if a.out.exists():
+            raise FileExistsError(a.out)
+        a.out.parent.mkdir(parents=True, exist_ok=True)
+        recording = collect(a.model, a.endpoint)
+        with a.out.open("x", encoding="utf-8", newline="\n") as stream:
+            print(json.dumps(recording, ensure_ascii=False, indent=2), file=stream)
+        print("\n".join(summarize(recording)))
+        return None
     if a.command == "check-split":
         from .splits import check_split
 
@@ -128,8 +165,21 @@ def execute(a):
 
 
 def main():
+    from .handoff_study import CONDITIONS
+
     parser = argparse.ArgumentParser(prog="replay")
     sub = parser.add_subparsers(dest="command", required=True)
+    claim = sub.add_parser("check-handoff", help="check a proposed line and interval on D03")
+    claim.add_argument("line", type=int)
+    claim.add_argument("ms", type=int)
+    claim.add_argument("--condition", choices=CONDITIONS, default="clean")
+    study = sub.add_parser("trust-study", help="recompute the offline handoff and policy study")
+    study.add_argument("--upstream", type=Path)
+    study.add_argument("--out", type=Path)
+    handoff = sub.add_parser("handoff-run", help="run 18 handoff requests against a local model")
+    handoff.add_argument("--model", required=True)
+    handoff.add_argument("--endpoint", default=Config.endpoint)
+    handoff.add_argument("--out", required=True, type=Path)
     sub.add_parser("import", help="verify and import the development cases into SQLite")
     split = sub.add_parser(
         "check-split", help="check candidate metadata for overlap with development cases"

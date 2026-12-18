@@ -60,6 +60,19 @@ python -m replay trace tests/fixtures/write_sequence.jsonl
 
 **新增的 6 次决策匹配全部来自 P03。** [这次回答](http://127.0.0.1:8765/?case=P03&study=policy&attempt=1%2Fdirect#archive)正确给出扩容至 6，却把 QPS 和延迟的阈值当成副本需求。36 条历史回答和 45 条解释仍待独立复核。打开[本机逐题对照](http://127.0.0.1:8765/study?study=policy)可切换同题、同方法、同轮次的两份记录，无需模型。
 
+## 工程系统能独立核实 AI 回答的哪些部分？
+
+在[离线核验实验](docs/trust-study.md)里，Qwen3 找到了首次采到新持有者的第 35 行，却给出 154 毫秒。将同一行号分别配上错误时间、正确时间和缺行的工具结果，观察程序如何判断。
+
+```bash
+python -m replay check-handoff 35 154
+python -m replay check-handoff 35 21955
+python -m replay check-handoff 35 21955 --condition gap
+python -m replay trust-study
+```
+
+[逐条结果](reports/trust/report.md)包含两款本地模型的 36 次新推理和旧批次的 90 次策略预测。新推理只覆盖同一次历史演练及两个构造变体。两字段完整答对的样本为零，因此无法估计正确回答误拦率。以上命令无需启动模型。
+
 ## 命令行
 
 ```bash
