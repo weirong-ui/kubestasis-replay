@@ -67,6 +67,7 @@ def capture(root, save=None):
             raise ValueError(f"{name}: replay failed")
         result[name] = {
             "replay": replayed["status"],
+            "write_sequence_valid": replayed["write_sequence_valid"],
             "writes": record["result"],
             "decision": record["decision"],
             "persisted": record["persisted"],

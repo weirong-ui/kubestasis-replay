@@ -83,7 +83,7 @@ class Config:
 
 def chunks(v):
     data = list(rows(v))
-    if not data:
+    if "input" in v["evidence"]:
         e = v["evidence"]
         inputs = e["input"]
         groups = [
@@ -124,7 +124,11 @@ def prepare(raw, method, limit, ranker="overlap"):
     e = v["evidence"]
     context = {k: v[k] for k in ("id", "task", "question")}
     context.update({k: e[k] for k in ("window", "policy", "definition") if k in e})
-    context.update({k: {"starts_utc": e[k]["starts_utc"]} for k in ("P1", "P2", "P3") if k in e})
+    for trial in ("P1", "P2", "P3"):
+        if trial in e:
+            context[trial] = {
+                k: e[trial][k] for k in ("starts_utc", "failures_events") if k in e[trial]
+            }
     parts = chunks(v)
     system = PROMPT
     if "input" in e:

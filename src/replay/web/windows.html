@@ -9,6 +9,9 @@
 </div>
 <p>绿色为检查区间，圆点为前后 60 秒内的失败。点击下降时刻或事件可定位原始行。题目与评分固定使用 ±30 秒。</p>
 {% for item in windows %}
+{% if item.notice %}
+<p><b>{{ item.trial }}</b> · {{ item.notice }}</p>
+{% else %}
 <div class="trial" data-counts='{{ item.counts|tojson }}'>
 <div class="bar">
 <span><b>{{ item.trial }}</b> · 检查 {{ item.checked }} 条</span>
@@ -31,5 +34,9 @@ data-offset="{{ point.offset }}" style="left:{{ (point.offset + 60) / 1.2 }}%" a
 {% if near.offset == 0 %}与 {{ near.second }} 秒下降点同时记录。{% else %}比 {{ near.second }} 秒下降点{{ '早' if near.offset < 0 else '晚' }} {{ '%.3f'|format(near.offset|abs) }} 秒。{% endif %}</p>
 {% endif %}
 </div>
+{% endif %}
+{% if v.evidence[item.trial].failures_events is defined %}
+<p id="{{ item.trial }}.failures_events">{{ item.trial }} 采集登记为 {{ v.evidence[item.trial].failures_events }} 条失败。</p>
+{% endif %}
 {% endfor %}
 </section>

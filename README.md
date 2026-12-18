@@ -28,6 +28,24 @@ python -m replay serve
 | [D07](http://127.0.0.1:8765/?case=D07) | 把检查窗口调到 ±40 秒，点击两个圆点。它们指向同一条失败记录，仍只计一次。 |
 | [P04](http://127.0.0.1:8765/?case=P04) 和 [P05](http://127.0.0.1:8765/?case=P05) | 低负载持续 59 秒时保持 5 副本，达到 60 秒后按 20% 步长缩至 4。 |
 
+## v0.3 · 决策一致，写入记录也可信吗？
+
+三个[构造样本](tests/fixtures/write_sequence.jsonl)的策略都建议从 5 缩到 4。只用 Python 就可以检查控制器每一步写入的顺序。
+
+```bash
+python -m replay trace tests/fixtures/write_sequence.jsonl
+```
+
+| 行 | 冷却时间预写 | 期望副本写入 | 写入顺序检查 |
+| --- | --- | --- | --- |
+| 1 | 成功 | 成功 | 符合 |
+| 2 | 失败 | 未尝试 | 符合，控制器提前返回 |
+| 3 | 失败 | 成功 | 矛盾，报告 `spec_after_prewrite_failure` |
+
+按[运行手册](docs/runbook.md#检查写入顺序)加上 `--upstream` 复算，三行的 `decision_match` 都是 `true`。第三行仍有 `write_sequence_valid=false`。字段含义和未知状态见[逐轮快照](docs/data-contract.md#逐轮快照)。
+
+历史复盘已按场景分成[四个分析器](src/replay/analyzers)。遇到空失败表，只有采集登记也为零时才确认零条。缺表、空表无登记或条数冲突都会标为证据不足，其他批次继续分析。原有 18 道题与 v0.2 评测协议保持不变。
+
 ## 模型引用能定位，就能相信回答吗？
 
 在 [D03 模型原文](http://127.0.0.1:8765/?case=D03&study=dev&attempt=1%2Fdirect#archive)中，Qwen3 引用第 32 行，算出接管耗时 18.516 秒。点开那行，持有者仍是旧 Pod。第 35 行才首次采到新 Pod，按记录值相差 21.955 秒。两行都在模型输入里，只有核对内容才能看出错误。

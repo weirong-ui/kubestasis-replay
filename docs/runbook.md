@@ -35,6 +35,17 @@ git diff --no-index --ignore-space-at-eol reports/go.json .local/go.json
 
 题包脚本运行其自带的 10 个固定用例。第二条核验读取题内策略和投票，校验原文件与对应行，再将临时测试通过 `go test -overlay` 编入上游 `internal/scaler`。每场回放独立注入时钟和有序指标源，只调用 Decide。结果与评分侧的动作、目标和原因码逐项比较。应得到 16 个文件、767 条引用和 10 个结果。不同提交或工作树有改动时会停止。
 
+## 检查写入顺序
+
+使用三个构造样本对照正常写入、预写失败后停止、预写失败后继续写入。第一条只需本地 Python 环境，第二条使用前面准备的上游快照。
+
+```bash
+python -m replay trace tests/fixtures/write_sequence.jsonl
+python -m replay trace tests/fixtures/write_sequence.jsonl --upstream .local/kubestasis
+```
+
+两次检查都应只在第 3 行看到 `spec_after_prewrite_failure`。加上上游快照后，三行的决策都匹配。第 2 行存在写入失败，写入顺序仍符合控制器的提前返回逻辑。逐字段说明见[数据契约](data-contract.md#读取-trace-的检查结果)。
+
 ## 运行控制器隔离试验
 
 准备好上游快照后，按[试验记录](../reports/controller.md)执行 `capture-demo`。它以模拟接口分别触发预写、spec、计时字段与最终状态更新失败，再复算每条记录。不需要 Kubernetes 集群。

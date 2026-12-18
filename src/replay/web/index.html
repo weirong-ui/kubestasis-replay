@@ -25,7 +25,7 @@
 {% if v.evidence.window %}<div class="window" id="window">UTC &nbsp; {{ v.evidence.window }}</div>{% endif %}
 {% if v.evidence.definition %}<p id="definition">{{ v.evidence.definition }}</p>{% endif %}
 {% for key in ['P1','P2','P3'] if key in v.evidence %}<span class="window" id="{{ key }}.starts_utc">{{ key }} · {{ v.evidence[key].starts_utc }} &nbsp;</span>{% endfor %}
-{% if report.summary %}<dl>{% for k,val in report.summary.items() %}<div><dt>{{ k }}</dt><dd>{{ val }}</dd></div>{% endfor %}</dl>{% endif %}
+{% if report.summary %}<dl>{% for k,val in report.summary.items() %}<div><dt>{{ k }}</dt><dd>{{ val if val is not none else '未知' }}</dd></div>{% endfor %}</dl>{% endif %}
 {% if chart %}
 <section class="chart">
 <h2>决策计数 <small>{{ chart.pod }} · decisions_total</small></h2>
@@ -101,5 +101,5 @@
 </section>
 </aside>
 </div></main>
-<footer class="wrap">KubeStasis Replay &nbsp; / &nbsp; v0.2 &nbsp; · &nbsp; 公开开发题</footer>
+<footer class="wrap">KubeStasis Replay &nbsp; / &nbsp; v{{ request.app.version }} &nbsp; · &nbsp; 公开开发题</footer>
 </body></html>

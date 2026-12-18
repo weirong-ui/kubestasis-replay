@@ -118,7 +118,7 @@ def create_app(config=None, db=LOCAL / "views.sqlite", archive=None):
         if not archive and not config.model and (folder / "metadata.json").is_file()
     }
     import_cases(db)
-    app = FastAPI(title="KubeStasis Replay", version="0.2.0")
+    app = FastAPI(title="KubeStasis Replay", version="0.3.0")
     app.mount("/static", StaticFiles(directory=WEB), name="assets")
     answers = OrderedDict()
     go = read(Path("reports/go.json"))
@@ -193,7 +193,7 @@ def create_app(config=None, db=LOCAL / "views.sqlite", archive=None):
                 "run": CASES[case],
                 "runs": RUNS,
                 "labels": LABELS,
-                "report": describe(view) if records else None,
+                "report": describe(view) if case.startswith("D") else None,
                 "go": go["results"].get(case),
                 "records": records,
                 "chart": chart(records),

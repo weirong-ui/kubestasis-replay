@@ -8,6 +8,7 @@ from pathlib import Path
 
 from . import BASE
 from .views import ns, pick, utc, validate_votes
+from .writes import check_writes
 
 NOW = "2026-12-13T12:00:00Z"
 REASON_CODES = {
@@ -160,7 +161,13 @@ def inspect_trace(path, root=None):
     last = {}
     batch = []
     for line, raw in enumerate(Path(path).read_bytes().splitlines(), 1):
-        row = {"line": line, "status": "incomplete"}
+        row = {
+            "line": line,
+            "status": "incomplete",
+            "decision_match": None,
+            "write_sequence_valid": None,
+            "write_issues": [],
+        }
         report["records"].append(row)
         try:
             r = json.loads(
@@ -232,7 +239,12 @@ def inspect_trace(path, root=None):
                     raise ValueError("invalid decision.signals")
                 decision["signals"] = signals
             row["recorded"] = decision
-            batch.append(snapshot(str(line), r, r["at"]))
+            item = snapshot(str(line), r, r["at"])
+            valid, issues = check_writes(stages, decision, item)
+            row["write_sequence_valid"] = valid
+            row["write_issues"] = issues
+            report["issues"].extend({"line": line, "reason": reason} for reason in issues)
+            batch.append(item)
             row["status"] = "validated"
         except (ValueError, KeyError, TypeError, OverflowError, AttributeError) as exc:
             report["issues"].append({"line": line, "reason": str(exc)})
@@ -242,5 +254,6 @@ def inspect_trace(path, root=None):
             row = report["records"][int(item["id"]) - 1]
             row["replayed"] = actual[item["id"]]
             row["diff"] = [k for k, val in row["recorded"].items() if row["replayed"][k] != val]
+            row["decision_match"] = not row["diff"]
             row["status"] = "mismatch" if row["diff"] else "match"
     return report

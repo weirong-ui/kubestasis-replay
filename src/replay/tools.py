@@ -71,6 +71,19 @@ def nearby_offsets(stamp_ns, anchors_ns, radius_s):
     }
 
 
+def failure_gap(stream):
+    """An empty file is evidence of zero only with an explicit matching source count."""
+    if "failures" not in stream:
+        return "missing_failures"
+    rows = stream["failures"]["rows"]
+    count = stream.get("failures_events")
+    if count is not None and count != len(rows):
+        return "failure_count_mismatch"
+    if not rows and count is None:
+        return "unconfirmed_empty"
+    return None
+
+
 def events_near(view, trial, anchors, radius_s=30):
     if trial not in ("P1", "P2", "P3") or trial not in view["evidence"]:
         return unavailable()
@@ -81,6 +94,8 @@ def events_near(view, trial, anchors, radius_s=30):
         or not 0 <= radius_s <= 3600
     ):
         raise ValueError("invalid event window")
+    if reason := failure_gap(view["evidence"][trial]):
+        return unavailable(reason)
     index = {r["ref"]: r for r in rows(view)}
     if any(k not in index or index[k]["kind"] != trial + ".replicas" for k in anchors):
         return unavailable("anchor")

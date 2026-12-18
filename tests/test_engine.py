@@ -114,5 +114,18 @@ def test_live_go(tmp_path):
     assert not data["issues"]
     first, second, third = data["records"]
     assert first["status"] == "match"
+    assert first["decision_match"] is True and first["write_sequence_valid"] is True
     assert second["status"] == "mismatch" and second["replayed"]["to"] == 4
+    assert second["decision_match"] is False and second["write_sequence_valid"] is True
     assert third["replayed"]["to"] == 8
+
+
+def test_replay_does_not_hide_bad_write_sequence():
+    import os
+
+    if not (root := os.environ.get("KUBESTASIS_SOURCE")):
+        pytest.skip("requires a pinned Go checkout")
+    report = inspect_trace("tests/fixtures/write_sequence.jsonl", root)
+    assert [row["decision_match"] for row in report["records"]] == [True, True, True]
+    assert [row["write_sequence_valid"] for row in report["records"]] == [True, True, False]
+    assert report["issues"] == [{"line": 3, "reason": "spec_after_prewrite_failure"}]

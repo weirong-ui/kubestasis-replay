@@ -66,9 +66,11 @@ def response_format(messages, field_refs=False):
         tool("evidence", obj(ids=array(text, 10)))
         if case.startswith("D"):
             tables = context["tables"]
-            tool(
-                "timeline", obj(kinds={**array({"enum": list(tables)}, len(tables)), "minItems": 1})
-            )
+            if tables:
+                tool(
+                    "timeline",
+                    obj(kinds={**array({"enum": list(tables)}, len(tables)), "minItems": 1}),
+                )
             if "metrics" in tables:
                 tool("counter_delta", obj(pod=text, field=text))
             for p in context["evidence"]:

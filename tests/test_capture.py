@@ -16,6 +16,8 @@ def test_controller_round_trip(tmp_path):
     assert len(runs) == 11
     assert runs["finalizer"]["replay"] == "skipped"
     assert runs["finalizer"]["decision"] is None
+    assert runs["finalizer"]["write_sequence_valid"] is None
+    assert all(r["write_sequence_valid"] is True for k, r in runs.items() if k != "finalizer")
     assert sum(r["replay"] == "match" for r in runs.values()) == 10
     for name, row in runs.items():
         assert row["returned_error"] == name.endswith("-failure")

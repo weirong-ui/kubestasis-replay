@@ -123,8 +123,15 @@ def project(raw):
             ns(item["starts_utc"])
             e[key] = {
                 "starts_utc": item["starts_utc"],
-                **{k: table(item[k], k) for k in ("replicas", "failures")},
+                "replicas": table(item["replicas"], "replicas"),
             }
+            if "failures" in item:
+                e[key]["failures"] = table(item["failures"], "failures")
+            if "failures_events" in item:
+                count = item["failures_events"]
+                if type(count) is not int or count < 0:
+                    raise ValueError("invalid failures_events")
+                e[key]["failures_events"] = count
     return view
 
 
@@ -185,6 +192,9 @@ def evidence_index(view):
         e = view["evidence"]
         index.update({key: e[key] for key in ("definition", "window") if key in e})
         index.update({f"{k}.starts_utc": e[k]["starts_utc"] for k in ("P1", "P2", "P3") if k in e})
+        for trial in ("P1", "P2", "P3"):
+            if "failures_events" in e.get(trial, {}):
+                index[f"{trial}.failures_events"] = e[trial]["failures_events"]
         return index
     e = view["evidence"]
     index = {"policy": e["policy"]}

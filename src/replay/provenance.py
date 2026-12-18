@@ -22,6 +22,8 @@ def initial_refs(messages):
     for trial in ("P1", "P2", "P3"):
         if trial in context:
             seen.add(trial + ".starts_utc")
+            if "failures_events" in context[trial]:
+                seen.add(trial + ".failures_events")
     for chunk in context["evidence"]:
         if "table" in chunk:
             i = chunk["columns"].index("line")

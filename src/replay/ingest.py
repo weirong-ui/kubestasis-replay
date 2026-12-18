@@ -94,6 +94,13 @@ def verify_sources(root: Path):
                 meta = data[f"benchmark/telemetry-pilot/run-{trial}.meta.txt"]
                 if "started_at=" + v["evidence"][trial]["starts_utc"] not in meta:
                     raise ValueError(f"{trial} started_at mismatch")
+                declared = v["evidence"][trial].get("failures_events")
+                # Source arrays reserve index zero so JSONL line numbers start at one.
+                observed = len(data[source(v["id"], trial + ".failures")]) - 1
+                if f"failures_events={observed}" not in meta:
+                    raise ValueError(f"{trial} incomplete failure stream")
+                if declared is not None and declared != observed:
+                    raise ValueError(f"{trial} failures_events mismatch")
         for r in rows(v):
             path = source(v["id"], r["kind"])
             orig = data[path][r["line"]]

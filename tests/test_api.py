@@ -15,10 +15,12 @@ def test_endpoints(tmp_path, monkeypatch, cases):
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1"
         ) as client:
+            assert (await client.get("/openapi.json")).json()["info"]["version"] == "0.3.0"
             for cid, v in cases.items():
                 assert (await client.get("/cases/" + cid)).json() == v
                 page = await client.get("/", params={"case": cid})
                 assert page.status_code == 200
+                assert "v0.3.0" in page.text
                 assert v["question"] in page.text
                 if cid == "D02":
                     assert "metrics:49" not in page.text and "decisions_total" not in page.text
