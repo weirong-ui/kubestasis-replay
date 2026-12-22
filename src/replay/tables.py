@@ -99,8 +99,9 @@ def render(records, meta, views):
         "失败",
         "USD",
     ]
+    assisted = meta.get("review_source") == "ai-assisted"
     lines = [
-        "# 公开开发题评测",
+        "# 公开开发题评测 · AI 辅助复核" if assisted else "# 公开开发题评测",
         "",
         f"协议 {PROTOCOL} · 检索 {config['ranker']} · 模型 {config['model'] or '未配置'}",
         "",
@@ -118,7 +119,13 @@ def render(records, meta, views):
         "",
         f"题组 {suite} 共 {len(views)} 道相关开发题。未配置的任务排除出分母。语义审核完成前不对方法排名。累计用量仅含已回传的计数。",
         "",
-        "P 动作和目标只核对题号、动作和整数目标，分母包含全部已运行预测题。P 通过还要求格式、引用和判断正确。解释是否得到支持另需人工复核。",
+        (
+            f"本表按尝试统计，含 {meta['review_count']} 条 AI 辅助复核记录。尚未完成独立人工评审。"
+            "P 动作和目标沿用自动检查，P 通过还要求格式、引用、判断及复核均通过。"
+            "未送审的陈述不补零，证据支持分母不完整时显示待审。"
+            if assisted
+            else "P 动作和目标只核对题号、动作和整数目标，分母包含全部已运行预测题。P 通过还要求格式、引用和判断正确。解释是否得到支持另需人工复核。"
+        ),
         "",
         mdrow(headers),
         mdrow(["---"] * len(headers)),

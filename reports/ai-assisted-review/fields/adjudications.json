@@ -1,0 +1,15 @@
+{
+  "1/tools/P02": {
+    "pass": false,
+    "supported": 1,
+    "claim_support": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      false
+    ],
+    "note": "AI 辅助复核采用 B 的逐条判断。第 4 条未引用 60 秒的窗口阈值，无法仅依所引字段推出持续时间达标。第 5 条将无上次伸缩记录误释为冷却时间未到。整题不通过。"
+  }
+}

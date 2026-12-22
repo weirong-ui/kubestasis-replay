@@ -1,0 +1,76 @@
+{
+  "dev": {
+    "source": "AI-assisted review, not verified independent human review",
+    "batch_sha256": "86b85a77c3b87b26954be80377e9d291b18d0c7eff460686c8f7f9c07d57d6ba",
+    "merge": {
+      "disputed": 0,
+      "resolved": 9,
+      "pending": 0
+    },
+    "unit_count": 9,
+    "unit_claims": 34,
+    "unit_supported": 5,
+    "units_passed": 0,
+    "attempts_reviewed": 36,
+    "reviewed_attempt_claims": 126,
+    "reviewed_attempt_supported": 18,
+    "report_check": {
+      "suite": "dev",
+      "scores": 162,
+      "reviewed": 36,
+      "grade_counts": {
+        "citation": 114,
+        "unsupported_or_incomplete": 36,
+        "invalid_json": 6,
+        "timeout": 6
+      },
+      "verified": [
+        "scorecard",
+        "prompts",
+        "predictions",
+        "tables"
+      ],
+      "requires_original_log": [
+        "model responses",
+        "tool delivery",
+        "citation visibility"
+      ]
+    }
+  },
+  "fields": {
+    "source": "AI-assisted review, not verified independent human review",
+    "batch_sha256": "e5f8b8c1574c38ce1b47d4e554af0a48dbc399588b7cc14481e722d3e1804041",
+    "merge": {
+      "disputed": 1,
+      "resolved": 21,
+      "pending": 0
+    },
+    "unit_count": 21,
+    "unit_claims": 122,
+    "unit_supported": 60,
+    "units_passed": 0,
+    "attempts_reviewed": 90,
+    "reviewed_attempt_claims": 522,
+    "reviewed_attempt_supported": 267,
+    "report_check": {
+      "suite": "policy",
+      "scores": 90,
+      "reviewed": 90,
+      "grade_counts": {
+        "unsupported_or_incomplete": 72,
+        "wrong_decision": 18
+      },
+      "verified": [
+        "scorecard",
+        "prompts",
+        "predictions",
+        "tables"
+      ],
+      "requires_original_log": [
+        "model responses",
+        "tool delivery",
+        "citation visibility"
+      ]
+    }
+  }
+}

@@ -58,7 +58,9 @@ python -m replay trace tests/fixtures/write_sequence.jsonl
 | 预测动作与目标匹配 Go | 21/45 | 27/45 |
 | 预测同时通过格式、引用、判断和决策检查 | 0/45 | 27/45 |
 
-**新增的 6 次决策匹配全部来自 P03。** [这次回答](http://127.0.0.1:8765/?case=P03&study=policy&attempt=1%2Fdirect#archive)正确给出扩容至 6，却把 QPS 和延迟的阈值当成副本需求。36 条历史回答和 45 条解释仍待独立复核。打开[本机逐题对照](http://127.0.0.1:8765/study?study=policy)可切换同题、同方法、同轮次的两份记录，无需模型。
+**新增的 6 次决策匹配全部来自 P03。** [这次回答](http://127.0.0.1:8765/?case=P03&study=policy&attempt=1%2Fdirect#archive)正确给出扩容至 6，却把 QPS 和延迟的阈值当成副本需求。打开[本机逐题对照](http://127.0.0.1:8765/study?study=policy)可切换同题、同方法、同轮次的两份记录，无需模型。
+
+[AI 辅助语义复核](reports/ai-assisted-review/README.md)覆盖两批共 126 条回答。字段约束组中，自动通过的 27 次预测均未通过理由与证据复核，整题通过为 **0/45**。30 个去重单元已完成裁定，独立人工评审尚未完成。上表和交互页保留原始自动评分。
 
 ## 工程系统能独立核实 AI 回答的哪些部分？
 

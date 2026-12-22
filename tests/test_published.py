@@ -12,11 +12,59 @@ import pytest
 from replay.api import create_app
 from replay.comparison import compare_fields
 from replay.ingest import read
-from replay.report_check import load_report
+from replay.report_check import check_report, load_report
 from replay.studies import PUBLISHED
 
 DEV = PUBLISHED["dev"][1]
 POLICY = PUBLISHED["policy"][1]
+ASSISTED = Path("reports/ai-assisted-review")
+
+
+@pytest.mark.parametrize(("name", "baseline"), [("dev", DEV), ("fields", POLICY)])
+def test_ai_assisted_review_preserves_original_attempts(name, baseline):
+    folder = ASSISTED / name
+    summary = read(ASSISTED / "summary.json")[name]
+    before, original = load_report(baseline)
+    after, reviewed = load_report(folder)
+    assert after["review_source"] == "ai-assisted"
+    assert before["batch_sha256"] == after["batch_sha256"] == summary["batch_sha256"]
+    assert before["config"] == after["config"]
+    assert original.keys() == reviewed.keys()
+    assert check_report(folder) == summary["report_check"]
+
+    # In these two batches, public prompt/response pairs reproduce the private group counts.
+    units = {}
+    reviewed_ids = set()
+    for key, row in reviewed.items():
+        first = original[key]
+        assert first | {k: row[k] for k in ("grade", "supported", "review_pass")} == row
+        if first["status"] != "ok":
+            assert first == row
+            continue
+        reviewed_ids.add(key)
+        assert row["review_pass"] is False
+        signature = row["case"], row["prompt_sha256"], row["response_sha256"]
+        result = row["claims"], row["supported"]
+        assert units.setdefault(signature, result) == result
+    assert len(units) == summary["unit_count"] == summary["merge"]["resolved"]
+    assert summary["merge"]["pending"] == summary["units_passed"] == 0
+    assert len(reviewed_ids) == summary["attempts_reviewed"] == after["review_count"]
+    for index, field in enumerate(("claims", "supported")):
+        assert sum(u[index] for u in units.values()) == summary[f"unit_{field}"]
+        total = sum(reviewed[k][field] for k in reviewed_ids)
+        assert total == summary[f"reviewed_attempt_{field}"]
+
+    if name == "fields":
+        ruling = read(folder / "adjudications.json")["1/tools/P02"]
+        assert ruling["claim_support"] == [False, False, True, False, False, False]
+        for n in after["rounds"]:
+            row = reviewed[f"{n}/tools/P02"]
+            assert row["supported"] == ruling["supported"] == 1
+            assert row["review_pass"] is ruling["pass"] is False
+            assert row["grade"] == "wrong_decision"
+        passed = [k for k, r in original.items() if r["grade"] == "pass"]
+        assert len(passed) == 27
+        assert all(reviewed[k]["grade"] == "unsupported_or_incomplete" for k in passed)
 
 
 def test_published_field_comparison():
