@@ -68,7 +68,7 @@ def execute(a):
     if a.command == "capture-demo":
         from .capture import capture
 
-        return capture(a.upstream, a.save)
+        return capture(a.upstream, a.save, inspect_failure=a.inspect_failure)
     if a.command == "sweep":
         from .sweep import check_sweep
 
@@ -208,9 +208,17 @@ def main():
     )
     capture.add_argument("upstream", type=Path)
     capture.add_argument("--save", type=Path)
+    capture.add_argument(
+        "--inspect-failure", action="store_true", help="also simulate a failed Pod list in Inspect"
+    )
     trace = sub.add_parser("trace")
     trace.add_argument("path", type=Path)
-    trace.add_argument("--upstream", type=Path)
+    trace.add_argument(
+        "--upstream",
+        type=Path,
+        action="append",
+        help="clean KubeStasis checkout for Go replay (repeat for each recorded build)",
+    )
     app = sub.add_parser("serve")
     app.add_argument("--port", type=int, default=8765)
     app.add_argument("--attempts", type=Path, help="inspect a saved local batch without inference")

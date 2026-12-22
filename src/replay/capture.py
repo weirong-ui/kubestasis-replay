@@ -7,7 +7,8 @@ import tempfile
 from pathlib import Path
 
 from . import BASE
-from .engine import inspect_trace, pinned_checkout
+from .engine import inspect_trace
+from .upstream import INSPECT_FIX, trace_checkout
 
 ORIGINAL = "r.Scaler.Decide(ctx, &app, time.Now)"
 HOOK = """func() scaler.Decision {
@@ -17,10 +18,10 @@ HOOK = """func() scaler.Decision {
     }()"""
 
 
-def capture(root, save=None):
+def capture(root, save=None, *, inspect_failure=False):
     if save and save.exists():
         raise FileExistsError(save)
-    root = pinned_checkout(root)
+    root, build = trace_checkout(root)
     controller = root / "internal/controller"
     source = controller / "app_controller.go"
     code = source.read_text("utf-8")
@@ -52,7 +53,14 @@ def capture(root, save=None):
             ],
             cwd=root,
             check=True,
-            env=dict(os.environ, REPLAY_BUILD=BASE, REPLAY_OUTPUT=str(path), GOWORK="off"),
+            env=dict(
+                os.environ,
+                REPLAY_BUILD=build,
+                REPLAY_RUN="fake-client" if build == BASE else f"fake-client-{build}",
+                REPLAY_INSPECT_FAILURE="1" if inspect_failure else "0",
+                REPLAY_OUTPUT=str(path),
+                GOWORK="off",
+            ),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             timeout=480,
@@ -63,9 +71,13 @@ def capture(root, save=None):
     for raw, replayed in zip(data.splitlines(), report["records"], strict=True):
         record = json.loads(raw)
         name = record["scenario"]
-        if replayed["status"] != ("skipped" if name == "finalizer" else "match"):
+        if record["build"] != build:
+            raise ValueError(f"{name}: unexpected controller build")
+        skipped = name == "finalizer" or (name == "inspect-failure" and build == INSPECT_FIX)
+        if replayed["status"] != ("skipped" if skipped else "match"):
             raise ValueError(f"{name}: replay failed")
         result[name] = {
+            "build": build,
             "replay": replayed["status"],
             "write_sequence_valid": replayed["write_sequence_valid"],
             "writes": record["result"],
@@ -77,7 +89,7 @@ def capture(root, save=None):
             "last_scaling_at_present": record["last_scaling_at_present"],
             "below_target_since_present": record["below_target_since_present"],
         }
-    if report["issues"] or len(result) != 11:
+    if report["issues"] or len(result) != 11 + int(inspect_failure):
         raise ValueError("incomplete controller exercise")
     if save:
         save.parent.mkdir(parents=True, exist_ok=True)

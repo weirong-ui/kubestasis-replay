@@ -35,6 +35,7 @@ jobs:
     timeout-minutes: 20
     env:
       KUBESTASIS_SOURCE: .local/kubestasis
+      KUBESTASIS_SOURCE_0ED8C47: .local/kubestasis-0ed8c47
     steps:
       - uses: actions/checkout@v4
         with:
@@ -44,6 +45,12 @@ jobs:
           repository: weirong-ui/kubestasis
           ref: 4864321faa001568fb607b4a07a940d76cabb0b0
           path: .local/kubestasis
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: weirong-ui/kubestasis
+          ref: 0ed8c470b2013a7e2fbb77d7ac54b392ac709f0d
+          path: .local/kubestasis-0ed8c47
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -56,6 +63,8 @@ jobs:
       - run: python eval/dev/verify/check.py "$KUBESTASIS_SOURCE"
       - run: python -m replay verify "$KUBESTASIS_SOURCE" --save .local/go.json
       - run: diff -u reports/go.json .local/go.json
+      - run: python -m replay trust-study --upstream "$KUBESTASIS_SOURCE" --out .local/trust.md
+      - run: diff -u reports/trust/report.md .local/trust.md
       - run: python -m replay sweep "$KUBESTASIS_SOURCE" --save .local/sweep.md
       - run: diff -u reports/sweep.md .local/sweep.md
-      - run: python -m pytest tests/test_engine.py tests/test_sweep.py tests/test_capture.py -q
+      - run: python -m pytest tests/test_engine.py tests/test_sweep.py tests/test_capture.py tests/test_upstream.py -q

@@ -28,6 +28,19 @@ python -m replay serve
 | [D07](http://127.0.0.1:8765/?case=D07) | 把检查窗口调到 ±40 秒，点击两个圆点。它们指向同一条失败记录，仍只计一次。 |
 | [P04](http://127.0.0.1:8765/?case=P04) 和 [P05](http://127.0.0.1:8765/?case=P05) | 低负载持续 59 秒时保持 5 副本，达到 60 秒后按 20% 步长缩至 4。 |
 
+## v0.4 第一阶段 · 按控制器版本回放
+
+同样遇到 Pod 列表读取失败，KubeStasis 的两个版本会怎样处理？在[控制器模拟实验](docs/runbook.md#跨版本回放)中，`4864321` 继续查询指标，期望副本从 4 改为 6。`0ed8c47` 返回错误并跳过决策，期望副本保持 4。这里使用内存客户端，尚未接入真实集群。
+
+用[混合版本样例](tests/fixtures/mixed_builds.jsonl)检查两条构造记录。第一条命令只检查记录和写入顺序。按[运行手册](docs/runbook.md#跨版本回放)准备两个工作树后，第二条命令会按每行的完整提交号分别调用 Go。
+
+```bash
+python -m replay trace tests/fixtures/mixed_builds.jsonl
+python -m replay trace tests/fixtures/mixed_builds.jsonl --upstream .local/kubestasis --upstream .local/kubestasis-0ed8c47
+```
+
+复算后两行均应为 `match`，各自的 `replayed_build` 与 `build` 相同。历史题包和已发布报告仍使用 `4864321`。
+
 ## v0.3 · 决策一致，写入记录也可信吗？
 
 三个[构造样本](tests/fixtures/write_sequence.jsonl)的策略都建议从 5 缩到 4。只用 Python 就可以检查控制器每一步写入的顺序。

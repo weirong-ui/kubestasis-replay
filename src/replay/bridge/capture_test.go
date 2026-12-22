@@ -14,6 +14,7 @@ import (
 
 	a "github.com/weirong-ui/kubestasis/api/v1alpha1"
 	"github.com/weirong-ui/kubestasis/internal/scaler"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -133,6 +134,12 @@ func captureScenario(t *testing.T, name string, observe bool) (*captureRound, ou
 		return err
 	}
 	hooks := interceptor.Funcs{
+		List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+			if _, ok := list.(*corev1.PodList); ok && name == "inspect-failure" {
+				return errors.New("injected Pod list failure")
+			}
+			return c.List(ctx, list, opts...)
+		},
 		SubResourcePatch: func(ctx context.Context, c client.Client, sub string, obj client.Object, p client.Patch, opts ...client.SubResourcePatchOption) error {
 			data, err := p.Data(obj)
 			if err != nil {
@@ -177,14 +184,18 @@ func TestReplayCapture(t *testing.T) {
 	}
 	defer f.Close()
 	enc := json.NewEncoder(f)
-	for i, name := range []string{"success", "prewrite-failure", "spec-failure", "status-failure", "decline", "timer", "timer-failure", "abstain", "no-policy", "no-source", "finalizer"} {
+	scenarios := []string{"success", "prewrite-failure", "spec-failure", "status-failure", "decline", "timer", "timer-failure", "abstain", "no-policy", "no-source", "finalizer"}
+	if os.Getenv("REPLAY_INSPECT_FAILURE") == "1" {
+		scenarios = append(scenarios, "inspect-failure")
+	}
+	for i, name := range scenarios {
 		_, control := captureScenario(t, name, false)
 		row, observed := captureScenario(t, name, true)
 		if !reflect.DeepEqual(control, observed) || observed.Calls != len(row.votes) {
 			t.Fatalf("%s changed behavior: %+v vs %+v", name, control, observed)
 		}
 		record := map[string]any{
-			"v": 1, "build": os.Getenv("REPLAY_BUILD"), "run": "fake-client", "instance": "test/one", "seq": i + 1,
+			"v": 1, "build": os.Getenv("REPLAY_BUILD"), "run": os.Getenv("REPLAY_RUN"), "instance": "test/one", "seq": i + 1,
 			"at": captureClock().Format(time.RFC3339Nano), "path": "scaler", "evaluated": row.decision != nil,
 			"scenario": name, "input": row.input, "decision": row.decision, "votes": row.votes, "result": row.writes,
 			"persisted": observed.Replicas, "reported": observed.Desired, "returned_error": observed.Failed, "queries": observed.Calls,
@@ -192,6 +203,8 @@ func TestReplayCapture(t *testing.T) {
 		}
 		if name == "finalizer" {
 			record["path"] = "finalizer"
+		} else if name == "inspect-failure" && row.decision == nil {
+			record["path"] = "inspect"
 		}
 		if err := enc.Encode(record); err != nil {
 			t.Fatal(err)

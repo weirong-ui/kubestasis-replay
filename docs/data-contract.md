@@ -38,7 +38,7 @@ python -m replay trace tests/fixtures/boundary.jsonl --upstream .local/kubestasi
 
 | 字段 | 约束 |
 | --- | --- |
-| v / build | 版本 1 和上游的完整提交号，其他版本标记 incomplete |
+| v / build | v 为整数 1。build 必须精确匹配[支持列表](../src/replay/upstream.py)中的完整提交号。短前缀、分支名、未知提交或不支持的格式版本标记为 incomplete，不送入 Go。 |
 | run / instance / seq | 运行批次、包含 Pod UID 与进程启动标识的实例名、非负序号。重复键拒收。跳号、时间回退或 dropped 记录为缺口。 |
 | at / evaluated | 决策时钟。未进入伸缩分支时填写 false，保留写入信息并跳过回放。 |
 | input | 实际传入的 current、has_policy、has_source。策略存在时需提供 min、max、window_s、cooldown_s、step_pct、hysteresis_pct 及实际 below_target_since、last_scaling_at。无历史为 null。 |
@@ -50,15 +50,19 @@ python -m replay trace tests/fixtures/boundary.jsonl --upstream .local/kubestasi
 
 ### 读取 trace 的检查结果
 
-每行的 `status` 继续描述解析和决策回放情况。v0.3 另加三个字段。
+每行的 `status` 描述解析和决策回放情况。未提供源码时只做本地验证，`validated` 表示输入可复算。未进入决策的行标为 `skipped`。
 
 | 字段 | 如何解释 |
 | --- | --- |
-| `decision_match` | 与固定 Go 版本的决策相同为 `true`，有差异为 `false` 并列出 `diff`。未复算时为 `null`。 |
+| `build` | 记录声明的提交号，无法取得字符串时为 `null`。该值本身不能证明采集端运行了对应二进制文件。 |
+| `replayed_build` | 执行 Go 复算所用工作树的提交号。没有执行复算时为 `null`。 |
+| `decision_match` | 与对应提交的 Go 决策相同为 `true`，有差异为 `false` 并列出 `diff`。未复算时为 `null`。 |
 | `write_sequence_valid` | 写入路径符合记录的决策为 `true`，有明确矛盾为 `false`，无法判定为 `null`。 |
 | `write_issues` | 每行的写入矛盾代码，同时列入顶层 `issues` 并标注物理行号。`failed` 仍记录实际报告失败的步骤。 |
 
-检查遵循[固定控制器路径](https://github.com/weirong-ui/kubestasis/blob/4864321faa001568fb607b4a07a940d76cabb0b0/internal/controller/app_controller.go#L204-L247)。稳定计时值发生变化才写 `timer`。需要伸缩时先写 `prewrite`，再写 `spec`。保持不变时跳过这两步。正常路径最后写 `status`。任一步失败后应停止。每步记录的是该步骤的最终结果，内部重试不单独计入。
+传入一个或多个 `--upstream` 后，程序先按[完整提交号](runbook.md#跨版本回放)匹配所有可复算行。缺少必要工作树、重复提供同一提交、提供未支持的源码或存在 Git 可见改动时，命令会在启动 Go 前报错。程序不会下载或切换源码。各版本分批运行，结果按原始物理行号写回报告。去重与连续性检查仍使用原来的批次、实例和序号。
+
+两个版本进入伸缩决策后遵循相同的[控制器写入路径](https://github.com/weirong-ui/kubestasis/blob/4864321faa001568fb607b4a07a940d76cabb0b0/internal/controller/app_controller.go#L204-L247)。稳定计时值发生变化才写 `timer`。需要伸缩时先写 `prewrite`，再写 `spec`。保持不变时跳过这两步。正常路径最后写 `status`。任一步失败后应停止。每步记录的是该步骤的最终结果，内部重试不单独计入。
 
 预写失败后停止是合法的失败路径。后续若仍尝试写副本，就会报告 `spec_after_prewrite_failure`。保持不变却写副本会报告 `unexpected_spec`。应执行的步骤结果未知、缺少必要的计时写入记录，或流程在必要步骤前中止且原因不明时，不能确认完整顺序。已知矛盾优先于未知。未执行决策或输入无效的行不做写入顺序推断。
 

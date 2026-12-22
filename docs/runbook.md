@@ -35,6 +35,39 @@ git diff --no-index --ignore-space-at-eol reports/go.json .local/go.json
 
 题包脚本运行其自带的 10 个固定用例。第二条核验读取题内策略和投票，校验原文件与对应行，再将临时测试通过 `go test -overlay` 编入上游 `internal/scaler`。每场回放独立注入时钟和有序指标源，只调用 Decide。结果与评分侧的动作、目标和原因码逐项比较。应得到 16 个文件、767 条引用和 10 个结果。不同提交或工作树有改动时会停止。
 
+## 跨版本回放
+
+先按上一节准备 `.local/kubestasis`。只需再创建一次新工作树，原目录仍停在历史基线。已有第二个干净工作树时直接使用它的路径。
+
+```bash
+git -C .local/kubestasis worktree add --detach ../kubestasis-0ed8c47 0ed8c470b2013a7e2fbb77d7ac54b392ac709f0d
+python -m replay trace tests/fixtures/mixed_builds.jsonl --upstream .local/kubestasis-0ed8c47 --upstream .local/kubestasis
+```
+
+`trace` 根据每个工作树的 Git HEAD 匹配记录，路径顺序和目录名不影响结果。单一版本只需一个 `--upstream`。混合样例中，第一条记录距离 60 秒的低负载窗口还差 1 纳秒，保持 5 个副本。第二条恰满 60 秒，缩至 4 个副本。两条输入的计时条件不同，不能用它们推断版本改变了缩容规则。
+
+### 在相同输入上比较控制器
+
+下面的命令使用临时 Go overlay 和内存客户端，不访问集群。默认的 11 个场景保持不变。`--inspect-failure` 额外模拟第 12 个场景，在健康检查时让 Pod 列表查询返回错误。需要保留每轮原始记录时，加 `--save` 并为每次运行指定新的 JSONL 路径。
+
+```bash
+python -m replay capture-demo .local/kubestasis --inspect-failure
+python -m replay capture-demo .local/kubestasis-0ed8c47 --inspect-failure
+```
+
+查看 `inspect-failure` 项。两个版本均从 4 个期望副本开始，指标源配置相同。
+
+| 上游 | 查询指标次数 | 返回错误 | 回读 App 的期望副本 | 决策回放 |
+| --- | ---: | --- | ---: | --- |
+| [4864321](https://github.com/weirong-ui/kubestasis/blob/4864321faa001568fb607b4a07a940d76cabb0b0/internal/healer/engine.go#L143-L152) | 2 | 否 | 6 | `match` |
+| [0ed8c47](https://github.com/weirong-ui/kubestasis/blob/0ed8c470b2013a7e2fbb77d7ac54b392ac709f0d/internal/controller/app_controller.go#L166-L172) | 0 | 是 | 4 | `skipped` |
+
+新版在调用 `Decide` 前返回，因而没有决策可以复算。此处 `skipped` 保留了提前退出与“决策保持不动”的区别。回读值只描述内存客户端中的 App 对象。
+
+### 增加上游版本
+
+历史题包、`verify`、`sweep` 和 `trust-study --upstream` 继续使用原始基线。给采集器增加新提交时，先核对快照字段、投票顺序、决策接口和控制器写入路径，再更新[支持的提交](../src/replay/upstream.py)和[跨版本测试](../tests/test_upstream.py)，由 CI 检出对应提交。记录应填写实际编译的提交号。不要重写旧记录的 `build`。
+
 ## 检查写入顺序
 
 使用三个构造样本对照正常写入、预写失败后停止、预写失败后继续写入。第一条只需本地 Python 环境，第二条使用前面准备的上游快照。
@@ -75,7 +108,13 @@ python -m ruff check src tests
 python -m ruff format --check src tests
 ```
 
-设置 `KUBESTASIS_SOURCE` 为上游路径后，pytest 会额外执行 Go 纳秒边界、重复投票与稳定窗口遥测集成测试。PowerShell 可用 `$env:KUBESTASIS_SOURCE = ".local/kubestasis"`。CI 独立运行证据与 Go 两个作业。
+设置 `KUBESTASIS_SOURCE` 为基线路径后，pytest 会额外执行 Go 纳秒边界、重复投票与稳定窗口遥测集成测试。再提供第二个工作树可运行跨版本集成测试。CI 的 Go 作业会准备两个版本。本机 PowerShell 可执行以下命令。
+
+```powershell
+$env:KUBESTASIS_SOURCE = ".local/kubestasis"
+$env:KUBESTASIS_SOURCE_0ED8C47 = ".local/kubestasis-0ed8c47"
+.\.venv\Scripts\python.exe -m pytest -q
+```
 
 | 现象 | 核对方式 |
 | --- | --- |

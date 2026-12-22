@@ -7,6 +7,7 @@ import tempfile
 from pathlib import Path
 
 from . import BASE
+from .upstream import TRACE_BUILDS, trace_checkout, trace_sources
 from .views import ns, pick, utc, validate_votes
 from .writes import check_writes
 
@@ -92,19 +93,15 @@ def snapshot(key, e, at=None):
     )
 
 
-def pinned_checkout(root):
-    root = Path(root).resolve()
-
-    def git(*args):
-        return subprocess.check_output(["git", *args], cwd=root, text=True).strip()
-
-    if git("rev-parse", "HEAD") != BASE or git("status", "--porcelain"):
-        raise ValueError("Need a clean upstream checkout at " + BASE)
+def pinned_checkout(root, *, build=BASE):
+    root, actual = trace_checkout(root)
+    if actual != build:
+        raise ValueError(f"Expected upstream {build}, got {actual}")
     return root
 
 
-def replay(root, batch):
-    root = pinned_checkout(root)
+def replay(root, batch, *, build=BASE):
+    root = pinned_checkout(root, build=build)
     if len({r["id"] for r in batch}) != len(batch):
         raise ValueError("duplicate replay IDs")
     extra = root / "internal/scaler/offline_batch_test.go"
@@ -159,10 +156,12 @@ def inspect_trace(path, root=None):
     report = {"issues": [], "records": []}
     seen = set()
     last = {}
-    batch = []
+    batches = {}
     for line, raw in enumerate(Path(path).read_bytes().splitlines(), 1):
         row = {
             "line": line,
+            "build": None,
+            "replayed_build": None,
             "status": "incomplete",
             "decision_match": None,
             "write_sequence_valid": None,
@@ -175,7 +174,11 @@ def inspect_trace(path, root=None):
                 object_pairs_hook=_unique_fields,
                 parse_constant=_invalid_constant,
             )
-            if type(r["v"]) is not int or r["v"] != 1 or r["build"] != BASE:
+            build = r["build"]
+            if not isinstance(build, str):
+                raise TypeError("version")
+            row["build"] = build
+            if type(r["v"]) is not int or r["v"] != 1 or build not in TRACE_BUILDS:
                 raise ValueError("version")
             instance = (r["run"], r["instance"])
             seq = r["seq"]
@@ -244,14 +247,18 @@ def inspect_trace(path, root=None):
             row["write_sequence_valid"] = valid
             row["write_issues"] = issues
             report["issues"].extend({"line": line, "reason": reason} for reason in issues)
-            batch.append(item)
+            batches.setdefault(build, []).append(item)
             row["status"] = "validated"
         except (ValueError, KeyError, TypeError, OverflowError, AttributeError) as exc:
             report["issues"].append({"line": line, "reason": str(exc)})
-    if root and batch:
-        actual = replay(root, batch)
+    if root is None or not batches:
+        return report
+    sources = trace_sources(root, batches)
+    for build, batch in batches.items():
+        actual = replay(sources[build], batch, build=build)
         for item in batch:
             row = report["records"][int(item["id"]) - 1]
+            row["replayed_build"] = build
             row["replayed"] = actual[item["id"]]
             row["diff"] = [k for k, val in row["recorded"].items() if row["replayed"][k] != val]
             row["decision_match"] = not row["diff"]
