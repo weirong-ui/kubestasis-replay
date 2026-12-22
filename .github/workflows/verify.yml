@@ -36,6 +36,7 @@ jobs:
     env:
       KUBESTASIS_SOURCE: .local/kubestasis
       KUBESTASIS_SOURCE_0ED8C47: .local/kubestasis-0ed8c47
+      KUBESTASIS_SOURCE_SINK: .local/kubestasis-sink
     steps:
       - uses: actions/checkout@v4
         with:
@@ -52,6 +53,12 @@ jobs:
           ref: 0ed8c470b2013a7e2fbb77d7ac54b392ac709f0d
           path: .local/kubestasis-0ed8c47
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: weirong-ui/kubestasis
+          ref: b2e7b5a3287202a37406979e75352cd4a8a073d1
+          path: .local/kubestasis-sink
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -67,4 +74,11 @@ jobs:
       - run: diff -u reports/trust/report.md .local/trust.md
       - run: python -m replay sweep "$KUBESTASIS_SOURCE" --save .local/sweep.md
       - run: diff -u reports/sweep.md .local/sweep.md
-      - run: python -m pytest tests/test_engine.py tests/test_sweep.py tests/test_capture.py tests/test_upstream.py -q
+      - run: python -m pytest tests/test_engine.py tests/test_sweep.py tests/test_capture.py tests/test_upstream.py tests/test_sink.py -q
+      - name: Verify DecisionSink against a temporary Kubernetes API
+        run: |
+          go install sigs.k8s.io/controller-runtime/tools/setup-envtest@release-0.19
+          export KUBEBUILDER_ASSETS="$(setup-envtest use 1.31.x -p path)"
+          test -x "$KUBEBUILDER_ASSETS/kube-apiserver"
+          test -x "$KUBEBUILDER_ASSETS/etcd"
+          python -m pytest tests/test_sink_api.py -q

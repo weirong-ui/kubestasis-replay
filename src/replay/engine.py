@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 
 from . import BASE
-from .upstream import TRACE_BUILDS, trace_checkout, trace_sources
+from .upstream import DECISION_SINK, TRACE_BUILDS, trace_checkout, trace_sources
 from .views import ns, pick, utc, validate_votes
 from .writes import check_writes
 
@@ -59,7 +59,9 @@ def snapshot(key, e, at=None):
     votes = validate_votes(e["votes"])
     if not (policy and source) and votes:
         raise ValueError("unexpected votes without policy/source")
-    if policy and source and not votes:
+    # The native collector explicitly serializes an omitted metrics policy as [].
+    empty_policy = not controlled and e.get("build") == DECISION_SINK and data.get("metrics") == []
+    if policy and source and not votes and not empty_policy:
         raise ValueError("missing votes")
     targets = [pick(v, ["type", "target"]) for v in votes]
     if not controlled and policy and source:
@@ -151,6 +153,84 @@ def _invalid_constant(value):
     raise ValueError(f"invalid JSON constant: {value}")
 
 
+def _sink_metadata(record, stages, stamp):
+    """Check fields guaranteed only by the native collector. Versions are opaque."""
+    path = record["path"]
+    if path not in {
+        "get",
+        "not_found",
+        "deletion",
+        "finalizer",
+        "deployment",
+        "service",
+        "canary",
+        "inspect",
+        "heal",
+        "scaler",
+    } or record["evaluated"] is not (path == "scaler"):
+        raise ValueError("invalid sink path")
+    fields = ["namespace", "name"]
+    if path not in ("get", "not_found"):
+        fields.extend(["uid", "resource_version"])
+    if not all(isinstance(record[k], str) and record[k] for k in fields):
+        raise ValueError("invalid object identity")
+    pod, _, process = record["instance"].partition("/")
+    if not pod or len(process) != 32 or any(c not in "0123456789abcdef" for c in process):
+        raise ValueError("invalid sink instance")
+    if "dropped" not in record or record["seq"] <= record["dropped"]:
+        raise ValueError("invalid sink sequence")
+    if ns(record["finished_at"]) < stamp or type(record["returned_error"]) is not bool:
+        raise ValueError("invalid sink completion")
+    versions = record["write_versions"]
+    if (
+        "timer" not in stages
+        or not isinstance(versions, dict)
+        or set(versions) != {k for k, status in stages.items() if status == "ok"}
+        or not all(isinstance(v, str) and v for v in versions.values())
+    ):
+        raise ValueError("invalid write_versions")
+    if not isinstance(record["votes"], list):
+        raise TypeError("invalid sink votes")
+    if path == "scaler":
+        data = record["input"]
+        if "signals" not in record["decision"]:
+            raise ValueError("missing sink signals")
+        if data["has_policy"] and (
+            not isinstance(data["metrics"], list)
+            or not all(
+                isinstance(m[k], str) and m[k] for m in data["metrics"] for k in ("type", "target")
+            )
+        ):
+            raise ValueError("invalid sink metrics")
+    elif (
+        "decision" in record
+        or "input" in record
+        or record["votes"]
+        or any(
+            v != "not_attempted"
+            for k, v in stages.items()
+            if k != "status" or path not in ("canary", "heal")
+        )
+    ):
+        raise ValueError("unexpected decision or write on skipped path")
+    metadata = pick(
+        record,
+        [
+            *fields,
+            "run",
+            "instance",
+            "seq",
+            "dropped",
+            "path",
+            "at",
+            "finished_at",
+            "returned_error",
+        ],
+    )
+    metadata["write_versions"] = versions
+    return metadata
+
+
 def inspect_trace(path, root=None):
     """Keep diagnostics by physical line. Invalid records never become model evidence."""
     report = {"issues": [], "records": []}
@@ -195,6 +275,8 @@ def inspect_trace(path, root=None):
                 raise ValueError("duplicate")
             seen.add((*instance, seq))
             stamp = ns(r["at"])
+            if build == DECISION_SINK and instance not in last and seq > 1:
+                report["issues"].append({"to": line, "reason": "sequence_gap"})
             if instance in last:
                 old, prev, prevline = last[instance]
                 if seq != old + 1 or stamp < prev:
@@ -219,6 +301,8 @@ def inspect_trace(path, root=None):
                 raise ValueError("write status")
             row["writes"] = stages
             row["failed"] = [k for k, v in stages.items() if v == "failed"]
+            if build == DECISION_SINK:
+                row["sink"] = _sink_metadata(r, stages, stamp)
             if r["evaluated"] is False:
                 row["status"] = "skipped"
                 continue

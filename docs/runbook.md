@@ -64,6 +64,48 @@ python -m replay capture-demo .local/kubestasis-0ed8c47 --inspect-failure
 
 新版在调用 `Decide` 前返回，因而没有决策可以复算。此处 `skipped` 保留了提前退出与“决策保持不动”的区别。回读值只描述内存客户端中的 App 对象。
 
+## 验证 DecisionSink
+
+需要 KubeStasis 提交 `b2e7b5a3287202a37406979e75352cd4a8a073d1`。本地已有这个干净工作树时，直接运行第二组命令。跨仓库发布要先让 KubeStasis 提交在远端可用，再推送依赖该版本的 Replay，CI 会按完整提交号检出。使用合并后产生的新提交编译时，按下一节重新核验版本。
+
+若本地尚无此工作树，先确认上游仓库已包含该提交，再创建一个副本。
+
+```bash
+git -C .local/kubestasis worktree add --detach ../kubestasis-sink b2e7b5a3287202a37406979e75352cd4a8a073d1
+```
+
+在 Replay 的虚拟环境中执行。每次保存用新路径，以免覆盖之前的记录。
+
+```bash
+python -m replay capture-demo .local/kubestasis-sink --inspect-failure --save .local/sink.jsonl
+python -m replay trace .local/sink.jsonl --upstream .local/kubestasis-sink
+```
+
+第一条命令只通过 overlay 增加测试文件，保留原始控制器源码和时钟。每个场景分别关闭、开启采集，比较调和结果、读请求数和指标调用数。测试程序从内存客户端单独记录写入与回读，按顺序和采集器输出对照。命令输出包含场景名和回读值，`--save` 只保留采集器原始 JSONL。历史两个版本仍用原来的临时决策钩子。
+
+第二条命令重新读取原件。预期 `issues` 为空，前 10 行是 `match`，最后两行为 `skipped`。核对第 2、4 行的 `failed` 和 `sink.write_versions`，结合第一条命令中的 `persisted` 阅读[实验结果](../reports/decision-sink.md)。`issues` 为空只说明没发现记录矛盾，单次写入仍可能失败。采集器配置与关停汇总见上游工作树的 `docs/decision-sink.md`。
+
+### 在临时 API Server 上核对一次写入
+
+[可选集成测试](../tests/test_sink_api.py)需要上游采集器工作树、Go 和 Kubernetes 1.31 的 envtest 二进制。安装工具并下载组件可能需要联网。测试强制创建本地临时 API Server 和 etcd，忽略已有集群。若已安装组件，可用 `setup-envtest use -i 1.31.x -p path` 取得路径。
+
+```bash
+go install sigs.k8s.io/controller-runtime/tools/setup-envtest@release-0.19
+export KUBEBUILDER_ASSETS="$(setup-envtest use 1.31.x -p path)"
+export KUBESTASIS_SOURCE_SINK=.local/kubestasis-sink
+python -m pytest -q tests/test_sink_api.py
+```
+
+Windows PowerShell 已安装上述工具和组件时可执行以下命令。
+
+```powershell
+$env:KUBEBUILDER_ASSETS = setup-envtest use -i 1.31.x -p path
+$env:KUBESTASIS_SOURCE_SINK = ".local/kubestasis-sink"
+.\.venv\Scripts\python.exe -m pytest -q tests/test_sink_api.py
+```
+
+请确认显示 `1 passed`。缺少任一环境变量时用例跳过。Windows 不支持 controller-runtime v0.19.0 使用的 SIGTERM，测试只在临时模块副本中将 envtest 对自己启动的子进程的关停操作改为 Kill，不改 Go 模块缓存和上游工作树。CI 在 Linux 使用原依赖。
+
 ### 增加上游版本
 
 历史题包、`verify`、`sweep` 和 `trust-study --upstream` 继续使用原始基线。给采集器增加新提交时，先核对快照字段、投票顺序、决策接口和控制器写入路径，再更新[支持的提交](../src/replay/upstream.py)和[跨版本测试](../tests/test_upstream.py)，由 CI 检出对应提交。记录应填写实际编译的提交号。不要重写旧记录的 `build`。
@@ -108,11 +150,12 @@ python -m ruff check src tests
 python -m ruff format --check src tests
 ```
 
-设置 `KUBESTASIS_SOURCE` 为基线路径后，pytest 会额外执行 Go 纳秒边界、重复投票与稳定窗口遥测集成测试。再提供第二个工作树可运行跨版本集成测试。CI 的 Go 作业会准备两个版本。本机 PowerShell 可执行以下命令。
+设置 `KUBESTASIS_SOURCE` 为基线路径后，pytest 会额外执行 Go 纳秒边界、重复投票与稳定窗口遥测集成测试。三个版本都提供时可运行跨版本与采集器集成测试。CI 的 Go 作业按完整提交号检出三个版本。本机 PowerShell 可执行以下命令。
 
 ```powershell
 $env:KUBESTASIS_SOURCE = ".local/kubestasis"
 $env:KUBESTASIS_SOURCE_0ED8C47 = ".local/kubestasis-0ed8c47"
+$env:KUBESTASIS_SOURCE_SINK = ".local/kubestasis-sink"
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 

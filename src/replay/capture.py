@@ -8,7 +8,7 @@ from pathlib import Path
 
 from . import BASE
 from .engine import inspect_trace
-from .upstream import INSPECT_FIX, trace_checkout
+from .upstream import DECISION_SINK, trace_checkout
 
 ORIGINAL = "r.Scaler.Decide(ctx, &app, time.Now)"
 HOOK = """func() scaler.Decision {
@@ -23,23 +23,31 @@ def capture(root, save=None, *, inspect_failure=False):
         raise FileExistsError(save)
     root, build = trace_checkout(root)
     controller = root / "internal/controller"
-    source = controller / "app_controller.go"
-    code = source.read_text("utf-8")
-    if code.count(ORIGINAL) != 1:
-        raise ValueError("unexpected controller source")
+    native = build == DECISION_SINK
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
-        patched = folder / source.name
-        patched.write_text(code.replace(ORIGINAL, HOOK), "utf-8")
-        test = Path(__file__).parent.resolve() / "bridge/capture_test.go"
-        extra = controller / "offline_capture_test.go"
-        if extra.exists():
-            raise FileExistsError(extra)
+        bridge = Path(__file__).parent.resolve() / "bridge"
+        replace = {}
+        tests = ["capture_test.go"]
+        if native:
+            tests.append("sink_test.go")
+        for filename in tests:
+            extra = controller / ("offline_" + filename)
+            if extra.exists():
+                raise FileExistsError(extra)
+            replace[str(extra)] = str(bridge / filename)
+        if not native:
+            source = controller / "app_controller.go"
+            code = source.read_text("utf-8")
+            if code.count(ORIGINAL) != 1:
+                raise ValueError("unexpected controller source")
+            patched = folder / source.name
+            patched.write_text(code.replace(ORIGINAL, HOOK), "utf-8")
+            replace[str(source)] = str(patched)
         overlay = folder / "overlay.json"
-        overlay.write_text(
-            json.dumps({"Replace": {str(source): str(patched), str(extra): str(test)}}), "utf-8"
-        )
+        overlay.write_text(json.dumps({"Replace": replace}), "utf-8")
         path = folder / "rounds.jsonl"
+        observations = folder / "observations.jsonl" if native else path
         subprocess.run(
             [
                 "go",
@@ -48,7 +56,7 @@ def capture(root, save=None, *, inspect_failure=False):
                 "-count=1",
                 "-mod=readonly",
                 "-run",
-                "^TestReplayCapture$",
+                "^TestReplaySink$" if native else "^TestReplayCapture$",
                 "./internal/controller",
             ],
             cwd=root,
@@ -58,7 +66,8 @@ def capture(root, save=None, *, inspect_failure=False):
                 REPLAY_BUILD=build,
                 REPLAY_RUN="fake-client" if build == BASE else f"fake-client-{build}",
                 REPLAY_INSPECT_FAILURE="1" if inspect_failure else "0",
-                REPLAY_OUTPUT=str(path),
+                REPLAY_OUTPUT=str(observations),
+                REPLAY_SINK=str(path),
                 GOWORK="off",
             ),
             stdout=subprocess.PIPE,
@@ -66,28 +75,40 @@ def capture(root, save=None, *, inspect_failure=False):
             timeout=480,
         )
         data = path.read_bytes()
+        observed = (observations.read_bytes() if native else data).splitlines()
         report = inspect_trace(path, root)
     result = {}
-    for raw, replayed in zip(data.splitlines(), report["records"], strict=True):
+    for raw, independent, replayed in zip(
+        data.splitlines(), observed, report["records"], strict=True
+    ):
         record = json.loads(raw)
-        name = record["scenario"]
+        client = json.loads(independent) if native else record
+        name = client["scenario"]
+        if native:
+            for field in ("result", "votes", "write_versions", "returned_error"):
+                if record.get(field) != client[field]:
+                    raise ValueError(f"{name}: sink differs from fake client on {field}")
         if record["build"] != build:
             raise ValueError(f"{name}: unexpected controller build")
-        skipped = name == "finalizer" or (name == "inspect-failure" and build == INSPECT_FIX)
-        if replayed["status"] != ("skipped" if skipped else "match"):
-            raise ValueError(f"{name}: replay failed")
+        skipped = name == "finalizer" or (name == "inspect-failure" and build != BASE)
+        if replayed["status"] != ("skipped" if skipped else "match") or (
+            not skipped and replayed["write_sequence_valid"] is not True
+        ):
+            raise ValueError(
+                f"{name}: replay failed at line {replayed['line']}: {report['issues']}"
+            )
         result[name] = {
             "build": build,
             "replay": replayed["status"],
             "write_sequence_valid": replayed["write_sequence_valid"],
             "writes": record["result"],
-            "decision": record["decision"],
-            "persisted": record["persisted"],
-            "reported": record["reported"],
-            "queries": record["queries"],
+            "decision": record.get("decision"),
+            "persisted": client["persisted"],
+            "reported": client["reported"],
+            "queries": client["queries"],
             "returned_error": record["returned_error"],
-            "last_scaling_at_present": record["last_scaling_at_present"],
-            "below_target_since_present": record["below_target_since_present"],
+            "last_scaling_at_present": client["last_scaling_at_present"],
+            "below_target_since_present": client["below_target_since_present"],
         }
     if report["issues"] or len(result) != 11 + int(inspect_failure):
         raise ValueError("incomplete controller exercise")

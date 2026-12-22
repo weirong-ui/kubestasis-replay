@@ -27,6 +27,8 @@ type captureRound struct {
 	votes           []map[string]any
 	writes          map[string]string
 	queries         int
+	reads           int
+	versions        map[string]string
 	observe         bool
 	scenario        string
 }
@@ -97,17 +99,20 @@ type outcome struct {
 	Replicas, Desired         int32
 	Failed, Prewritten, Timer bool
 	Calls                     int
+	Reads                     int
 	Writes                    map[string]string
 	Requeue                   bool
 	After                     time.Duration
 }
 
-func captureScenario(t *testing.T, name string, observe bool) (*captureRound, outcome) {
+func captureScenario(t *testing.T, name string, observe bool, install func(*AppReconciler)) (*captureRound, outcome) {
 	t.Helper()
 	r := &captureRound{observe: observe, scenario: name, votes: []map[string]any{}, writes: map[string]string{
 		"prewrite": "not_attempted", "spec": "not_attempted", "status": "not_attempted", "timer": "not_attempted",
 	}}
 	app := newTestApp("sample", 4)
+	r.versions = map[string]string{}
+	app.UID = "fake-app"
 	if name != "finalizer" {
 		app.Finalizers = []string{appFinalizer}
 	}
@@ -116,10 +121,14 @@ func captureScenario(t *testing.T, name string, observe bool) (*captureRound, ou
 			Metrics: []a.MetricTarget{{Type: a.MetricQPS, Target: "10"}, {Type: a.MetricQPS, Target: "20"}}}
 	}
 	if name == "decline" {
-		at := metav1.NewTime(captureClock().Add(-61 * time.Second))
+		now := captureClock()
+		if install != nil {
+			now = time.Now()
+		}
+		at := metav1.NewTime(now.Add(-61 * time.Second))
 		app.Status.BelowTargetSince = &at
 	}
-	write := func(stage string, patch func() error) error {
+	write := func(stage string, obj client.Object, patch func() error) error {
 		if r.writes[stage] != "not_attempted" {
 			t.Fatalf("%s: repeated patch %s", name, stage)
 		}
@@ -130,11 +139,17 @@ func captureScenario(t *testing.T, name string, observe bool) (*captureRound, ou
 		err := patch()
 		if err == nil {
 			r.writes[stage] = "ok"
+			r.versions[stage] = obj.GetResourceVersion()
 		}
 		return err
 	}
 	hooks := interceptor.Funcs{
+		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+			r.reads++
+			return c.Get(ctx, key, obj, opts...)
+		},
 		List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+			r.reads++
 			if _, ok := list.(*corev1.PodList); ok && name == "inspect-failure" {
 				return errors.New("injected Pod list failure")
 			}
@@ -152,17 +167,20 @@ func captureScenario(t *testing.T, name string, observe bool) (*captureRound, ou
 			if bytes.Contains(data, []byte("belowTargetSince")) {
 				stage = "timer"
 			}
-			return write(stage, func() error { return c.SubResource(sub).Patch(ctx, obj, p, opts...) })
+			return write(stage, obj, func() error { return c.SubResource(sub).Patch(ctx, obj, p, opts...) })
 		},
 		Patch: func(ctx context.Context, c client.WithWatch, obj client.Object, p client.Patch, opts ...client.PatchOption) error {
 			if _, isApp := obj.(*a.App); !isApp {
 				return c.Patch(ctx, obj, p, opts...)
 			}
-			return write("spec", func() error { return c.Patch(ctx, obj, p, opts...) })
+			return write("spec", obj, func() error { return c.Patch(ctx, obj, p, opts...) })
 		},
 	}
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithStatusSubresource(&a.App{}).WithObjects(app).WithInterceptorFuncs(hooks).Build()
 	ctrl := newTestReconciler(c)
+	if install != nil && observe {
+		install(ctrl)
+	}
 	if name != "no-source" {
 		ctrl.Scaler.WithMetricsSource(r)
 	}
@@ -174,10 +192,14 @@ func captureScenario(t *testing.T, name string, observe bool) (*captureRound, ou
 		t.Fatal(getErr)
 	}
 	return r, outcome{*got.Spec.Replicas, got.Status.DesiredReplicas, err != nil, got.Status.LastScalingAt != nil,
-		got.Status.BelowTargetSince != nil, r.queries, r.writes, res.Requeue, res.RequeueAfter}
+		got.Status.BelowTargetSince != nil, r.queries, r.reads, r.writes, res.Requeue, res.RequeueAfter}
 }
 
 func TestReplayCapture(t *testing.T) {
+	runScenarios(t, nil)
+}
+
+func runScenarios(t *testing.T, install func(*AppReconciler)) {
 	f, err := os.OpenFile(os.Getenv("REPLAY_OUTPUT"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		t.Fatal(err)
@@ -189,10 +211,23 @@ func TestReplayCapture(t *testing.T) {
 		scenarios = append(scenarios, "inspect-failure")
 	}
 	for i, name := range scenarios {
-		_, control := captureScenario(t, name, false)
-		row, observed := captureScenario(t, name, true)
+		_, control := captureScenario(t, name, false, install)
+		row, observed := captureScenario(t, name, true, install)
 		if !reflect.DeepEqual(control, observed) || observed.Calls != len(row.votes) {
 			t.Fatalf("%s changed behavior: %+v vs %+v", name, control, observed)
+		}
+		// Native runs keep the fake client's observations in a separate file.
+		// The sink's JSONL is never rewritten or supplemented by this test.
+		if install != nil {
+			if err := enc.Encode(map[string]any{
+				"scenario": name, "result": row.writes, "votes": row.votes, "write_versions": row.versions,
+				"persisted": observed.Replicas, "reported": observed.Desired, "returned_error": observed.Failed,
+				"queries": observed.Calls, "last_scaling_at_present": observed.Prewritten,
+				"below_target_since_present": observed.Timer,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			continue
 		}
 		record := map[string]any{
 			"v": 1, "build": os.Getenv("REPLAY_BUILD"), "run": os.Getenv("REPLAY_RUN"), "instance": "test/one", "seq": i + 1,

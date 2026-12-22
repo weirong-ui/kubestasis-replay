@@ -7,7 +7,8 @@ from . import BASE
 
 # Extend only after checking the input schema, Decide and the controller write path.
 INSPECT_FIX = "0ed8c470b2013a7e2fbb77d7ac54b392ac709f0d"
-TRACE_BUILDS = frozenset({BASE, INSPECT_FIX})
+DECISION_SINK = "b2e7b5a3287202a37406979e75352cd4a8a073d1"
+TRACE_BUILDS = frozenset({BASE, INSPECT_FIX, DECISION_SINK})
 
 
 def trace_checkout(root):

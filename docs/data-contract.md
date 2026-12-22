@@ -62,7 +62,7 @@ python -m replay trace tests/fixtures/boundary.jsonl --upstream .local/kubestasi
 
 传入一个或多个 `--upstream` 后，程序先按[完整提交号](runbook.md#跨版本回放)匹配所有可复算行。缺少必要工作树、重复提供同一提交、提供未支持的源码或存在 Git 可见改动时，命令会在启动 Go 前报错。程序不会下载或切换源码。各版本分批运行，结果按原始物理行号写回报告。去重与连续性检查仍使用原来的批次、实例和序号。
 
-两个版本进入伸缩决策后遵循相同的[控制器写入路径](https://github.com/weirong-ui/kubestasis/blob/4864321faa001568fb607b4a07a940d76cabb0b0/internal/controller/app_controller.go#L204-L247)。稳定计时值发生变化才写 `timer`。需要伸缩时先写 `prewrite`，再写 `spec`。保持不变时跳过这两步。正常路径最后写 `status`。任一步失败后应停止。每步记录的是该步骤的最终结果，内部重试不单独计入。
+三个版本进入伸缩决策后遵循相同的[控制器写入路径](https://github.com/weirong-ui/kubestasis/blob/4864321faa001568fb607b4a07a940d76cabb0b0/internal/controller/app_controller.go#L204-L247)。稳定计时值发生变化才写 `timer`。需要伸缩时先写 `prewrite`，再写 `spec`。保持不变时跳过这两步。正常路径最后写 `status`。任一步失败后应停止。每步记录的是该步骤的最终结果，内部重试不单独计入。
 
 预写失败后停止是合法的失败路径。后续若仍尝试写副本，就会报告 `spec_after_prewrite_failure`。保持不变却写副本会报告 `unexpected_spec`。应执行的步骤结果未知、缺少必要的计时写入记录，或流程在必要步骤前中止且原因不明时，不能确认完整顺序。已知矛盾优先于未知。未执行决策或输入无效的行不做写入顺序推断。
 
@@ -70,4 +70,16 @@ python -m replay trace tests/fixtures/boundary.jsonl --upstream .local/kubestasi
 
 ## 采集边界
 
-本仓库负责读取、核验和回放，尚无来自真实 DecisionSink 的新数据。上游接入时需在原调和路径复制输入，记录三步写入状态和结束路径，默认关闭。需要在控制器侧另测写满丢弃、关停、写盘失败与开启前后的行为一致性。[控制器隔离试验](../reports/controller.md)已经用模拟接口核对了各步写入与回放结果。它没有接入线上采集，也未测量写盘对控制器的影响。请将真实数据与模型调用记录放入 `.local/`，脱敏审核后再决定是否分享。
+上游 `b2e7b5a` 增加了默认关闭的 DecisionSink。保留 v1 公共字段，仅对该提交的记录增加以下校验。旧版样例与报告保持原契约。
+
+| 字段 | 解释与约束 |
+| --- | --- |
+| `run`、`instance`、`seq`、`dropped` | 批次、Pod UID 与随机进程标识、从 1 开始的提交序号、上次入队后因队列满而丢弃的条数。首条序号大于 1 也报告缺口。跳号和丢弃可能描述同一批缺记录，不能直接相加。 |
+| `namespace`、`name`、`uid`、`resource_version` | 请求中的对象键和初次读到的 App 身份、版本。`get` 和 `not_found` 未成功读取，不要求后两项。 |
+| `path`、`at`、`finished_at` | 仅 `scaler` 允许决策。其他路径没有 input 和 decision，votes 为空数组。金丝雀和自愈分支仍可能写 status。at 为决策时钟，未决策时取调和开始时间。结束时间不得早于 at。并发调和按完成时提交，可出现开始时钟乱序。 |
+| `input.metrics`、`votes`、`decision.signals` | 策略存在时明确列出指标。策略省略指标时采集器写出空数组，此时允许零票。配置了指标和来源时缺票仍拒收。signals 为必填映射。 |
+| `result`、`write_versions`、`returned_error` | 四个步骤都需记录。仅结果为 ok 的步骤必须有对应非空版本字符串。版本是 API 返回的不透明标识，不推断连续性。spec 表示整个 Apply 的最终结果，含内部读取和冲突重试。冲突可能转为重新排队，控制器未返回错误也可有失败步骤。 |
+
+报告的 `sink` 字段列出核对原件所需的身份、时间和回执。没有完整收尾日志时，仅凭文件无法排除尾部丢失。正常关停还应核对上游统计的 Submitted、Written、Dropped、TrailingDrops、Failed 和文件行数。任何丢弃、写盘失败、关闭失败或缺少收尾证据都需要单独披露。
+
+[采集器对照试验](../reports/decision-sink.md)保留了程序真实输出，输入来自模拟场景。历史[控制器隔离试验](../reports/controller.md)使用临时钩子。两者均未采集真实集群，也未测量生产延迟。请将原始记录、对象标识、关停日志与模型调用记录留在 `.local/`，脱敏审核后再决定是否分享。

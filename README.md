@@ -28,6 +28,17 @@ python -m replay serve
 | [D07](http://127.0.0.1:8765/?case=D07) | 把检查窗口调到 ±40 秒，点击两个圆点。它们指向同一条失败记录，仍只计一次。 |
 | [P04](http://127.0.0.1:8765/?case=P04) 和 [P05](http://127.0.0.1:8765/?case=P05) | 低负载持续 59 秒时保持 5 副本，达到 60 秒后按 20% 步长缩至 4。 |
 
+## v0.4 第二阶段 · 记录控制器实际做了什么
+
+同样建议从 4 扩到 6，冷却预写失败时，回读的期望副本仍是 4。最终状态写入失败时，期望副本已经是 6。两轮的决策都能复算，写入结果却不同。
+
+KubeStasis 新增默认关闭的 DecisionSink。Replay 用内存客户端跑了[12 个对照场景](reports/decision-sink.md)，直接读取采集器输出。10 轮决策复算一致，2 轮在决策前退出。尚未用真实集群核验。按[运行手册](docs/runbook.md#验证-decisionsink)准备采集器版本后执行以下命令。
+
+```bash
+python -m replay capture-demo .local/kubestasis-sink --inspect-failure --save .local/sink.jsonl
+python -m replay trace .local/sink.jsonl --upstream .local/kubestasis-sink
+```
+
 ## v0.4 第一阶段 · 按控制器版本回放
 
 同样遇到 Pod 列表读取失败，KubeStasis 的两个版本会怎样处理？在[控制器模拟实验](docs/runbook.md#跨版本回放)中，`4864321` 继续查询指标，期望副本从 4 改为 6。`0ed8c47` 返回错误并跳过决策，期望副本保持 4。这里使用内存客户端，尚未接入真实集群。
