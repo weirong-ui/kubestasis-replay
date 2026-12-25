@@ -28,11 +28,23 @@ python -m replay serve
 | [D07](http://127.0.0.1:8765/?case=D07) | 把检查窗口调到 ±40 秒，点击两个圆点。它们指向同一条失败记录，仍只计一次。 |
 | [P04](http://127.0.0.1:8765/?case=P04) 和 [P05](http://127.0.0.1:8765/?case=P05) | 低负载持续 59 秒时保持 5 副本，达到 60 秒后按 20% 步长缩至 4。 |
 
+## v0.4 第三阶段 · 隔离集群采集
+
+在一次[单节点 kind 试验](reports/cluster-capture.md)中，KubeStasis 依据 Prometheus 的 QPS 投票把期望副本从 1 调到 4，停流后缩回 1。写入期望 4 时，App 仍报告 1 个就绪副本。Replay 用固定版本 Go 复算了全部 38 轮决策，并通过独立的 API watch 核对了 44 个成功写入步骤对应的 18 个资源版本。
+
+[运行手册](docs/runbook.md#隔离集群采集)说明如何准备上游源码与镜像。预检只检查本机并渲染清单。正式采集会新建临时集群、在集群内打流并停止测试 Prometheus，完成后回收集群。原件只保留在本地。复核已导出的批次不需要运行集群。
+
+```bash
+python -m replay cluster-preflight .local/kubestasis-capture --run demo-01 --out .local/pre-demo-01
+python -m replay cluster-capture .local/kubestasis-capture --run demo-01 --out .local/demo-01 --apply
+python -m replay cluster-check .local/demo-01 --upstream .local/kubestasis-capture
+```
+
 ## v0.4 第二阶段 · 记录控制器实际做了什么
 
 同样建议从 4 扩到 6，冷却预写失败时，回读的期望副本仍是 4。最终状态写入失败时，期望副本已经是 6。两轮的决策都能复算，写入结果却不同。
 
-KubeStasis 新增默认关闭的 DecisionSink。Replay 用内存客户端跑了[12 个对照场景](reports/decision-sink.md)，直接读取采集器输出。10 轮决策复算一致，2 轮在决策前退出。尚未用真实集群核验。按[运行手册](docs/runbook.md#验证-decisionsink)准备采集器版本后执行以下命令。
+KubeStasis 新增默认关闭的 DecisionSink。Replay 用内存客户端跑了[12 个对照场景](reports/decision-sink.md)，直接读取采集器输出。10 轮决策复算一致，2 轮在决策前退出。这些故障由内存客户端模拟。按[运行手册](docs/runbook.md#验证-decisionsink)准备采集器版本后执行以下命令。
 
 ```bash
 python -m replay capture-demo .local/kubestasis-sink --inspect-failure --save .local/sink.jsonl
@@ -41,7 +53,7 @@ python -m replay trace .local/sink.jsonl --upstream .local/kubestasis-sink
 
 ## v0.4 第一阶段 · 按控制器版本回放
 
-同样遇到 Pod 列表读取失败，KubeStasis 的两个版本会怎样处理？在[控制器模拟实验](docs/runbook.md#跨版本回放)中，`4864321` 继续查询指标，期望副本从 4 改为 6。`0ed8c47` 返回错误并跳过决策，期望副本保持 4。这里使用内存客户端，尚未接入真实集群。
+同样遇到 Pod 列表读取失败，KubeStasis 的两个版本会怎样处理？在[控制器模拟实验](docs/runbook.md#跨版本回放)中，`4864321` 继续查询指标，期望副本从 4 改为 6。`0ed8c47` 返回错误并跳过决策，期望副本保持 4。该对照只使用内存客户端。
 
 用[混合版本样例](tests/fixtures/mixed_builds.jsonl)检查两条构造记录。第一条命令只检查记录和写入顺序。按[运行手册](docs/runbook.md#跨版本回放)准备两个工作树后，第二条命令会按每行的完整提交号分别调用 Go。
 

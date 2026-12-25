@@ -62,7 +62,7 @@ python -m replay trace tests/fixtures/boundary.jsonl --upstream .local/kubestasi
 
 传入一个或多个 `--upstream` 后，程序先按[完整提交号](runbook.md#跨版本回放)匹配所有可复算行。缺少必要工作树、重复提供同一提交、提供未支持的源码或存在 Git 可见改动时，命令会在启动 Go 前报错。程序不会下载或切换源码。各版本分批运行，结果按原始物理行号写回报告。去重与连续性检查仍使用原来的批次、实例和序号。
 
-三个版本进入伸缩决策后遵循相同的[控制器写入路径](https://github.com/weirong-ui/kubestasis/blob/4864321faa001568fb607b4a07a940d76cabb0b0/internal/controller/app_controller.go#L204-L247)。稳定计时值发生变化才写 `timer`。需要伸缩时先写 `prewrite`，再写 `spec`。保持不变时跳过这两步。正常路径最后写 `status`。任一步失败后应停止。每步记录的是该步骤的最终结果，内部重试不单独计入。
+四个版本进入伸缩决策后遵循相同的[控制器写入路径](https://github.com/weirong-ui/kubestasis/blob/4864321faa001568fb607b4a07a940d76cabb0b0/internal/controller/app_controller.go#L204-L247)。稳定计时值发生变化才写 `timer`。需要伸缩时先写 `prewrite`，再写 `spec`。保持不变时跳过这两步。正常路径最后写 `status`。任一步失败后应停止。每步记录的是该步骤的最终结果，内部重试不单独计入。
 
 预写失败后停止是合法的失败路径。后续若仍尝试写副本，就会报告 `spec_after_prewrite_failure`。保持不变却写副本会报告 `unexpected_spec`。应执行的步骤结果未知、缺少必要的计时写入记录，或流程在必要步骤前中止且原因不明时，不能确认完整顺序。已知矛盾优先于未知。未执行决策或输入无效的行不做写入顺序推断。
 
@@ -70,7 +70,7 @@ python -m replay trace tests/fixtures/boundary.jsonl --upstream .local/kubestasi
 
 ## 采集边界
 
-上游 `b2e7b5a` 增加了默认关闭的 DecisionSink。保留 v1 公共字段，仅对该提交的记录增加以下校验。旧版样例与报告保持原契约。
+上游 `b2e7b5a` 增加了默认关闭的 DecisionSink。保留 v1 公共字段，对该提交和采集部署版本 `e0fdaf3` 的记录增加以下校验。旧版样例与报告保持原契约。
 
 | 字段 | 解释与约束 |
 | --- | --- |
@@ -82,4 +82,6 @@ python -m replay trace tests/fixtures/boundary.jsonl --upstream .local/kubestasi
 
 报告的 `sink` 字段列出核对原件所需的身份、时间和回执。没有完整收尾日志时，仅凭文件无法排除尾部丢失。正常关停还应核对上游统计的 Submitted、Written、Dropped、TrailingDrops、Failed 和文件行数。任何丢弃、写盘失败、关闭失败或缺少收尾证据都需要单独披露。
 
-[采集器对照试验](../reports/decision-sink.md)保留了程序真实输出，输入来自模拟场景。历史[控制器隔离试验](../reports/controller.md)使用临时钩子。两者均未采集真实集群，也未测量生产延迟。请将原始记录、对象标识、关停日志与模型调用记录留在 `.local/`，脱敏审核后再决定是否分享。
+[采集器对照试验](../reports/decision-sink.md)保留了程序真实输出，输入来自模拟场景。历史[控制器隔离试验](../reports/controller.md)使用临时钩子。前两者未采集真实集群，也未测量生产延迟。第三阶段的单节点开发批次另见[集群采集报告](../reports/cluster-capture.md)。请将原始记录、对象标识、关停日志与模型调用记录留在 `.local/`，脱敏审核后再决定是否分享。
+
+[单节点集群试验](../reports/cluster-capture.md)另存白名单 App 事件和阶段快照。观测字段 `current` 对应 spec.replicas，`desired` 对应 status.desiredReplicas，`ready` 对应 status.currentReplicas。缺少状态时保留 null。API 事件的 at 为客户端接收批次后记录的时间，不等于服务端写入时间。资源版本只作同一对象的查找键，顺序采用 watch 返回顺序。

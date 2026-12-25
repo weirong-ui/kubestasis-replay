@@ -8,7 +8,7 @@ from pathlib import Path
 
 from . import BASE
 from .engine import inspect_trace
-from .upstream import DECISION_SINK, trace_checkout
+from .upstream import NATIVE_BUILDS, trace_checkout
 
 ORIGINAL = "r.Scaler.Decide(ctx, &app, time.Now)"
 HOOK = """func() scaler.Decision {
@@ -23,7 +23,7 @@ def capture(root, save=None, *, inspect_failure=False):
         raise FileExistsError(save)
     root, build = trace_checkout(root)
     controller = root / "internal/controller"
-    native = build == DECISION_SINK
+    native = build in NATIVE_BUILDS
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         bridge = Path(__file__).parent.resolve() / "bridge"

@@ -106,6 +106,40 @@ $env:KUBESTASIS_SOURCE_SINK = ".local/kubestasis-sink"
 
 请确认显示 `1 passed`。缺少任一环境变量时用例跳过。Windows 不支持 controller-runtime v0.19.0 使用的 SIGTERM，测试只在临时模块副本中将 envtest 对自己启动的子进程的关停操作改为 Kill，不改 Go 模块缓存和上游工作树。CI 在 Linux 使用原依赖。
 
+## 隔离集群采集
+
+[第三阶段试验](../reports/cluster-capture.md)使用 KubeStasis 的干净工作树 `e0fdaf387d75020d4279983c5f41a2a7c84a1e8d`。已有该目录时跳过下面的 worktree 命令。跨仓库发布时先公开上游提交，确保 Replay 的 CI 可以检出该版本。
+
+```bash
+git -C .local/kubestasis worktree add --detach ../kubestasis-capture e0fdaf387d75020d4279983c5f41a2a7c84a1e8d
+```
+
+需要 Python 环境、Git、Go、kubectl（含 Kustomize）、kind 0.32.0 和支持 `docker image save --platform` 的本机 Linux amd64 Docker 引擎。实测 Docker 29.9.2 和 kubectl 1.36.1。先执行 `python -m pip install -e ".[test]"`。若缺少工具或镜像，分别执行以下准备命令，下载依赖需要联网。将 Go 安装工具的目录加入 PATH。
+
+```bash
+go install sigs.k8s.io/kind@v0.32.0
+docker pull kindest/node:v1.36.1
+docker pull prom/prometheus:v2.54.1
+```
+
+在已激活虚拟环境的 PowerShell 中运行。每次换新的批次名。若 kind 已在 PATH，可跳过第一行。
+
+```powershell
+if (Test-Path .local/tools/kind.exe) { $env:PATH = "$(Resolve-Path .local/tools);$env:PATH" }
+$run = "pilot-" + (Get-Date -Format "yyyyMMddHHmmss")
+$source = ".local/kubestasis-capture"
+$batch = ".local/cluster-phase3/$run"
+python -m replay cluster-preflight $source --run $run --out "${batch}-preflight"
+python -m replay cluster-capture $source --run $run --out $batch --apply
+python -m replay cluster-check $batch --upstream $source
+```
+
+预检只检查本机工具、镜像和上游版本，渲染四份清单，不会创建 Kubernetes 对象。采集会再次预检，构建 manager、demoapp 和只读导出程序，使用随机名称和专用 kubeconfig 创建一次性 kind 集群。它在集群内依次预热、打流、停流、停止测试 Prometheus。详见[采集协议](../reports/cluster-capture-protocol.md)。仅允许固定的测试应用，manager 的访问范围覆盖这个临时集群。结束时删除该集群，保留本地 Docker 镜像。若进程被强杀，检查 `kind get clusters` 和该批次元数据，确认归属后再清理。
+
+`cluster-check` 只读本地文件和源码，通过 Go 复算。首次运行需准备好 Go 模块。命令核对 `metadata.json` 中的文件摘要、manager 身份、关停日志、记录数、序号、决策和 API 版本。文件缺失、日志不全、步骤失败或状态冲突都会返回非零退出码。对比 `receipts` 与 `distinct_write_versions` 时注意，同一个版本可能对应多次成功回执。场景覆盖和完整性分开报告，不同批次的记录条数可以不同。
+
+采集成功写入 `summary.json`。复核命令重新计算摘要，不依赖已有摘要。查看每行差异可执行 `python -m replay trace "$batch/decision.jsonl" --upstream $source`。保持原始目录私有，只把核对后的汇总加入版本管理。GitHub Actions 手动运行时可选 `cluster_pilot` 复跑完整试验，常规测试不会启动 kind。
+
 ### 增加上游版本
 
 历史题包、`verify`、`sweep` 和 `trust-study --upstream` 继续使用原始基线。给采集器增加新提交时，先核对快照字段、投票顺序、决策接口和控制器写入路径，再更新[支持的提交](../src/replay/upstream.py)和[跨版本测试](../tests/test_upstream.py)，由 CI 检出对应提交。记录应填写实际编译的提交号。不要重写旧记录的 `build`。
@@ -150,12 +184,13 @@ python -m ruff check src tests
 python -m ruff format --check src tests
 ```
 
-设置 `KUBESTASIS_SOURCE` 为基线路径后，pytest 会额外执行 Go 纳秒边界、重复投票与稳定窗口遥测集成测试。三个版本都提供时可运行跨版本与采集器集成测试。CI 的 Go 作业按完整提交号检出三个版本。本机 PowerShell 可执行以下命令。
+设置 `KUBESTASIS_SOURCE` 为基线路径后，pytest 会额外执行 Go 纳秒边界、重复投票与稳定窗口遥测集成测试。四个版本都提供时可运行跨版本与采集器集成测试，采集清单测试还需 kubectl。CI 的 Go 作业按完整提交号检出四个版本。本机 PowerShell 可执行以下命令。
 
 ```powershell
 $env:KUBESTASIS_SOURCE = ".local/kubestasis"
 $env:KUBESTASIS_SOURCE_0ED8C47 = ".local/kubestasis-0ed8c47"
 $env:KUBESTASIS_SOURCE_SINK = ".local/kubestasis-sink"
+$env:KUBESTASIS_SOURCE_CAPTURE = ".local/kubestasis-capture"
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 

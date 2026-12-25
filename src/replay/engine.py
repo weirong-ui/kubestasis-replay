@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 
 from . import BASE
-from .upstream import DECISION_SINK, TRACE_BUILDS, trace_checkout, trace_sources
+from .upstream import NATIVE_BUILDS, TRACE_BUILDS, trace_checkout, trace_sources
 from .views import ns, pick, utc, validate_votes
 from .writes import check_writes
 
@@ -60,7 +60,8 @@ def snapshot(key, e, at=None):
     if not (policy and source) and votes:
         raise ValueError("unexpected votes without policy/source")
     # The native collector explicitly serializes an omitted metrics policy as [].
-    empty_policy = not controlled and e.get("build") == DECISION_SINK and data.get("metrics") == []
+    native = e.get("build") in NATIVE_BUILDS
+    empty_policy = not controlled and native and data.get("metrics") == []
     if policy and source and not votes and not empty_policy:
         raise ValueError("missing votes")
     targets = [pick(v, ["type", "target"]) for v in votes]
@@ -275,7 +276,8 @@ def inspect_trace(path, root=None):
                 raise ValueError("duplicate")
             seen.add((*instance, seq))
             stamp = ns(r["at"])
-            if build == DECISION_SINK and instance not in last and seq > 1:
+            native = build in NATIVE_BUILDS
+            if native and instance not in last and seq > 1:
                 report["issues"].append({"to": line, "reason": "sequence_gap"})
             if instance in last:
                 old, prev, prevline = last[instance]
@@ -301,7 +303,7 @@ def inspect_trace(path, root=None):
                 raise ValueError("write status")
             row["writes"] = stages
             row["failed"] = [k for k, v in stages.items() if v == "failed"]
-            if build == DECISION_SINK:
+            if native:
                 row["sink"] = _sink_metadata(r, stages, stamp)
             if r["evaluated"] is False:
                 row["status"] = "skipped"

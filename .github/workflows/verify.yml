@@ -3,6 +3,11 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      cluster_pilot:
+        description: Run the disposable kind pilot on the hosted runner
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -37,6 +42,7 @@ jobs:
       KUBESTASIS_SOURCE: .local/kubestasis
       KUBESTASIS_SOURCE_0ED8C47: .local/kubestasis-0ed8c47
       KUBESTASIS_SOURCE_SINK: .local/kubestasis-sink
+      KUBESTASIS_SOURCE_CAPTURE: .local/kubestasis-capture
     steps:
       - uses: actions/checkout@v4
         with:
@@ -59,6 +65,12 @@ jobs:
           ref: b2e7b5a3287202a37406979e75352cd4a8a073d1
           path: .local/kubestasis-sink
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: weirong-ui/kubestasis
+          ref: e0fdaf387d75020d4279983c5f41a2a7c84a1e8d
+          path: .local/kubestasis-capture
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -75,6 +87,7 @@ jobs:
       - run: python -m replay sweep "$KUBESTASIS_SOURCE" --save .local/sweep.md
       - run: diff -u reports/sweep.md .local/sweep.md
       - run: python -m pytest tests/test_engine.py tests/test_sweep.py tests/test_capture.py tests/test_upstream.py tests/test_sink.py -q
+      - run: python -m pytest tests/test_cluster_capture.py -q
       - name: Verify DecisionSink against a temporary Kubernetes API
         run: |
           go install sigs.k8s.io/controller-runtime/tools/setup-envtest@release-0.19
@@ -82,3 +95,11 @@ jobs:
           test -x "$KUBEBUILDER_ASSETS/kube-apiserver"
           test -x "$KUBEBUILDER_ASSETS/etcd"
           python -m pytest tests/test_sink_api.py -q
+      - name: Run the isolated pilot and independently recheck its export
+        if: github.event_name == 'workflow_dispatch' && inputs.cluster_pilot
+        run: |
+          go install sigs.k8s.io/kind@v0.32.0
+          docker pull kindest/node:v1.36.1
+          docker pull prom/prometheus:v2.54.1
+          python -m replay cluster-capture "$KUBESTASIS_SOURCE_CAPTURE" --run ci-pilot --out .local/ci-pilot --apply
+          python -m replay cluster-check .local/ci-pilot --upstream "$KUBESTASIS_SOURCE_CAPTURE"

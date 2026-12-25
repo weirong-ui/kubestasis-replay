@@ -1,0 +1,68 @@
+{
+  "actions": {
+    "None": 36,
+    "ScaleDown": 1,
+    "ScaleUp": 1
+  },
+  "build": "e0fdaf387d75020d4279983c5f41a2a7c84a1e8d",
+  "decisions_matched": 38,
+  "distinct_write_versions": 18,
+  "final_spec": 1,
+  "peak_qps": 350.0233348889926,
+  "phase_samples": {
+    "idle": {
+      "value": 16
+    },
+    "load": {
+      "value": 10
+    },
+    "outage": {
+      "unavailable": 5
+    },
+    "warmup": {
+      "empty": 2,
+      "value": 3
+    }
+  },
+  "reads_verified": 39,
+  "reasons": {
+    "no_metrics_data": 6,
+    "scale_down": 1,
+    "scale_up": 1,
+    "stabilizing": 2,
+    "within_bounds": 28
+  },
+  "receipts": {
+    "prewrite": 2,
+    "spec": 2,
+    "status": 38,
+    "timer": 2
+  },
+  "run": "pilot-02",
+  "samples": {
+    "empty": 2,
+    "unavailable": 5,
+    "value": 29
+  },
+  "shutdown": {
+    "Dropped": 0,
+    "Failed": 0,
+    "Submitted": 39,
+    "TrailingDrops": 0,
+    "Written": 39
+  },
+  "skipped": 1,
+  "trace_sha256": "b2fea3b4714c6c85b8ed2c82c209fcdfcf9aa4ee977022fdfe82c8b256de6858",
+  "transitions": [
+    [
+      1,
+      4
+    ],
+    [
+      4,
+      1
+    ]
+  ],
+  "watch_versions": 20,
+  "zero_qps_samples": 16
+}

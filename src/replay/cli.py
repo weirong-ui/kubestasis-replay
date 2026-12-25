@@ -69,6 +69,16 @@ def execute(a):
         from .capture import capture
 
         return capture(a.upstream, a.save, inspect_failure=a.inspect_failure)
+    if a.command == "cluster-check":
+        from .cluster_check import check_batch
+
+        return check_batch(a.folder, a.upstream)
+    if a.command in ("cluster-preflight", "cluster-capture"):
+        from .cluster_capture import capture_cluster, preflight_cluster
+
+        if a.command == "cluster-preflight":
+            return preflight_cluster(a.upstream, a.run, a.out)
+        return capture_cluster(a.upstream, a.run, a.out, apply=a.apply)
     if a.command == "sweep":
         from .sweep import check_sweep
 
@@ -211,6 +221,22 @@ def main():
     capture.add_argument(
         "--inspect-failure", action="store_true", help="also simulate a failed Pod list in Inspect"
     )
+    preflight = sub.add_parser(
+        "cluster-preflight", help="check local tools and render the kind pilot"
+    )
+    cluster = sub.add_parser(
+        "cluster-capture", help="run the fixed pilot in a new disposable kind cluster"
+    )
+    for cmd in (preflight, cluster):
+        cmd.add_argument("upstream", type=Path)
+        cmd.add_argument("--run", required=True)
+        cmd.add_argument("--out", type=Path, required=True)
+    cluster.add_argument(
+        "--apply", action="store_true", help="create a temporary cluster and run load"
+    )
+    audit_cluster = sub.add_parser("cluster-check", help="check the exported batch offline")
+    audit_cluster.add_argument("folder", type=Path)
+    audit_cluster.add_argument("--upstream", type=Path, required=True)
     trace = sub.add_parser("trace")
     trace.add_argument("path", type=Path)
     trace.add_argument(
